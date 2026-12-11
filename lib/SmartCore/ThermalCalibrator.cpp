@@ -63,6 +63,10 @@ void ThermalCalibrator::finishHeating(ThermalModel& tm, RuntimeStatus& st, uint3
     }
 
     // Точка після лагу (lagIdx) і остання точка (pointCount - 1)
+    if (tm.pointCount == 0) {
+        st.calibPhase = CALIB_ERROR;
+        return;
+    }
     uint8_t lastIdx = tm.pointCount - 1;
     if (lastIdx <= (uint8_t)lagIdx) {
         st.calibPhase = CALIB_ERROR;
