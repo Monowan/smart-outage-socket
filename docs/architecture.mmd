@@ -1,0 +1,98 @@
+flowchart TD
+    %% ============================================================
+    %% Шар 1: Вхід і сенсори
+    %% ============================================================
+    subgraph S1 ["Шар 1: Вхід і сенсори"]
+        direction TB
+        DHT11[("DHT11<br/>Temp / Вологість")]
+        ADC[("ADC A0<br/>Напруга 230V")]
+        BTN[("Кнопка<br/>D3 / GPIO0")]
+        INPUTS[("InputChannel<br/>Direct / Latch / Analog")]
+        NTP[("NTP<br/>Час")]
+        OUTAGE[("Outage API<br/>Yasno / GitHub / Custom")]
+        WEB[("Web UI<br/>Налаштування")]
+        MQTT[("MQTT<br/>Home Assistant")]
+        TG[("Telegram<br/>Бот")]
+    end
+
+    %% ============================================================
+    %% Шар 2: RuleEngine + Незалежні модулі
+    %% ============================================================
+    subgraph S2 ["Шар 2: Логіка → ModuleDecision"]
+        direction TB
+        RE[("RuleEngine<br/>Правила-залежності")]
+        VP[("VoltProtect<br/>Prio 100")]
+        TC[("ThermalCalibrator<br/>Prio 80")]
+        MO[("ManualOverride<br/>Prio 60")]
+        TM[("TimerModule<br/>Prio 50")]
+        OA[("OutageAdvisor<br/>Prio 45")]
+        OS[("OptimalStart<br/>Prio 40")]
+        ST[("Schedule + Thermostat<br/>Prio 30")]
+    end
+
+    %% ============================================================
+    %% Шар 3: Арбітр і вихід
+    %% ============================================================
+    subgraph S3 ["Шар 3: Арбітр і вихід (для кожного Relay[0..N])"]
+        direction TB
+        RA[("RelayArbiter<br/>пріоритети +<br/>анти-дребезг")]
+        IO[("IOControls<br/>Реле + LED + Inputs")]
+        HL[("HistoryLogger<br/>історія вимірювань")]
+        OD[("OLED Display<br/>6 екранів")]
+        UI[("Web UI / HA / Telegram<br/>статус та керування")]
+    end
+
+    %% ============================================================
+    %% Зв'язки між шарами
+    %% ============================================================
+
+    --- Сенсори до логіки ---
+    DHT11 --> ST
+    DHT11 --> RE
+    ADC --> VP
+    ADC --> RE
+    VP --> RA
+
+    --- Кнопка та входи ---
+    BTN --> MO
+    INPUTS --> RE
+    MO --> RA
+
+    --- Таймер, розклад, термостат ---
+    TM --> RA
+    OS --> ST
+    ST --> RA
+
+    --- RuleEngine ---
+    RE --> RA
+
+    --- OutageAdvisor ---
+    OUTAGE --> OA
+    NTP --> OA
+    OA --> RA
+
+    --- Термостат ---
+    TC --> RA
+
+    --- Ручне керування ззовні ---
+    WEB --> MO
+    MQTT --> MO
+    TG --> MO
+
+    --- Арбітр до виходу ---
+    RA --> IO
+    RA --> HL
+    IO --> OD
+    HL --> UI
+    OD --> UI
+
+    %% Стилізація вузлів
+    classDef sensor fill:#e3f2fd,stroke:#1976d2,stroke-width:2px
+    classDef logic fill:#fff3e0,stroke:#f57c00,stroke-width:2px
+    classDef output fill:#e8f5e9,stroke:#388e3c,stroke-width:2px
+    classDef arbiter fill:#fce4ec,stroke:#7b1fa2,stroke-width:3px
+
+    class DHT11,ADC,BTN,INPUTS,NTP,OUTAGE,WEB,MQTT,TG sensor
+    class RE,VP,TC,MO,TM,OA,OS,ST logic
+    class IO,HL,OD,UI output
+    class RA arbiter

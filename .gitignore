@@ -1,0 +1,35 @@
+# PlatformIO
+.pio/
+.pioenvs/
+.piolibdeps/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.egg-info/
+dist/
+build/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Secrets
+include/secrets.h
+data/config.json
+data/automation.json
+data/state.json
+data/thermal.json
+data/history.bin
+*.env
+
+# Backup
+*.bak
+*.tmp

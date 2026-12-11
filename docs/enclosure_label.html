@@ -1,0 +1,124 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Етикетка корпуса — Розумна розетка</title>
+<style>
+  @page { size: A4 landscape; margin: 10mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: 'DejaVu Sans', 'Liberation Sans', Arial, sans-serif;
+    font-size: 10pt;
+    line-height: 1.35;
+    color: #1a1a1a;
+    margin: 0;
+    padding: 0;
+    background: #fafafa;
+  }
+  .sheet {
+    width: 210mm;
+    height: 148mm;
+    margin: 0 auto;
+    background: white;
+    border: 1px solid #ccc;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.1);
+    padding: 6mm;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    grid-template-rows: 1fr 1fr;
+    gap: 4mm;
+    page-break-inside: avoid;
+  }
+  .card {
+    border: 1.5px solid #444;
+    padding: 3mm;
+    page-break-inside: avoid;
+  }
+  .card h2 {
+    margin: 0 0 1.5mm 0;
+    font-size: 11pt;
+    border-bottom: 1px solid #888;
+    padding-bottom: 0.5mm;
+    color: #2c3e50;
+  }
+  .card p { margin: 0 0 1mm 0; }
+  .card .warn {
+    color: #b30000;
+    font-weight: bold;
+  }
+  .card .note {
+    color: #555;
+    font-size: 8.5pt;
+  }
+  @media print {
+    body { background: white; margin: 0; }
+    .sheet { box-shadow: none; border: none; margin: 0; padding: 4mm; }
+    .card { border: 1px solid #444; }
+  }
+</style>
+</head>
+<body>
+<div class="sheet">
+
+  <!-- Картка 1: Проєкт і модель -->
+  <div class="card">
+    <h2>Проєкт: Розумна розетка</h2>
+    <p><strong>Модель:</strong> Smart Socket v1.0 (ESP8266 / Wemos D1 Mini)</p>
+    <p><strong>Прошивка:</strong> PlatformIO, середовище d1_mini</p>
+    <p><strong>Живлення:</strong> 5 V DC, 1 A (зовнішній блок живлення)</p>
+    <p><strong>Вихід реле:</strong> 1 канал, макс. 250 V~, 10 A (реально до 1.2 кВт)</p>
+    <p class="note">Виготовлено: 2026-12 | Версія етикетки: 1.1</p>
+  </div>
+
+  <!-- Картка 2: Електричні параметри -->
+  <div class="card">
+    <h2>Електричні параметри</h2>
+    <p><strong>Вхід 230 V~:</strong> через гальванічно розлучений трансформатор 230→9 V 1 VA або модуль ZMPT101B</p>
+    <p><strong>Запобіжник F1:</strong> 10 A, ставиться рядно з фазою перед реле</p>
+    <p><strong>Моніторинг напруги:</strong> АЦП A0 через дільник R1=180 kΩ, R2=27 kΩ, R3=10 kΩ</p>
+    <p><strong>Захист сигналу:</strong> стабілітрон VD1 3.3 V (катод до сигналу), конденсатори C1, C2, C3 = 100 nF</p>
+    <p><strong>Датчик клімату:</strong> DHT11 (температура + відносне вологіння)</p>
+    <p><strong>Дисплей:</strong> OLED 0.96", I2C, адреса 0x3C, SCL=D1, SDA=D2</p>
+    <p class="note">Не відкривати під час роботи з 230 V~!</p>
+  </div>
+
+  <!-- Картка 3: Розподіл пінів Wemos D1 Mini -->
+  <div class="card">
+    <h2>Розподіл пінів</h2>
+    <p><strong>D5 (GPIO14):</strong> керування реле (IN, через R6=10 kΩ)</p>
+    <p><strong>D6 (GPIO12):</strong> DHT11 DATA (підтяжка R5=4.7 kΩ до 3.3 V)</p>
+    <p><strong>D1 (GPIO5):</strong> I2C SCL → OLED</p>
+    <p><strong>D2 (GPIO4):</strong> I2C SDA → OLED</p>
+    <p><strong>D3 (GPIO0):</strong> тактова кнопка SW1 (конденсатор C3=100 nF на дребезг)</p>
+    <p><strong>D4 (GPIO2):</strong> світлодіод LED1 (статус, через R4=330 Ω)</p>
+    <p><strong>A0 (ADC0):</strong> моніторинг напруги мережі через дільник</p>
+    <p><strong>5V / 3V3 / GND:</strong> живлення від блока живлення та ОЗУ</p>
+  </div>
+
+  <!-- Картка 4: Попередження безпеки -->
+  <div class="card">
+    <h2>⚠ Попередження безпеки</h2>
+    <p class="warn">Небезпечна напруга 230 V AC!</p>
+    <p>Перед обслуговуванням або відкриттям корпусу відключте пристрій від мережі.</p>
+    <p>Максимальна рекомендована потужність навантаження: 1.2 кВт постійного струму.</p>
+    <p>Для бойлерів, конвекторів та обігрівачів 2–3.5 кВт використовуйте зовнішній контактор або SSR.</p>
+    <p>Не застосовуйте безтрансформаторний дільник 230 V без гальванічної роздільності.</p>
+    <p class="note">Виробництво: DIY проєкт «Розумна розетка» | EAN: н/д</p>
+  </div>
+
+  <!-- Картка 5: Додаткова інформація (розширена) -->
+  <div class="card">
+    <h2>Додаткова інформація</h2>
+    <p><strong>Збірка:</strong> корпус з двох половин, дрібні шурупи, скоба притиску кабелю</p>
+    <p><strong>Ввід кабелю:</strong> отвір з притискною пластиною (кабель 2×0.5 мм²)</p>
+    <p><strong>Кількість роз'ємів:</strong> параметрична, за замовчуванням 4 шт.</p>
+    <p><strong>OpenSCAD-модель:</strong> kolodka_pj.scad (параметрична)</p>
+    <p><strong>Джерело проєкту:</strong> https://github.com/Monowan/table-lens</p>
+    <p><strong>Ліцензія:</strong>MIT</p>
+    <p class="note">Документація: docs/WIRING.md, docs/SAFETY.md, docs/OUTAGES.md, docs/API.md, docs/TELEGRAM.md</p>
+  </div>
+
+</div>
+</body>
+</html>

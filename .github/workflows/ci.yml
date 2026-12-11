@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install platformio "schemdraw[matplotlib]" pillow websocket-client
+
+      - name: Run native tests
+        run: pio test -e native
+
+      - name: Build firmware
+        run: pio run -e d1_mini
+
+      - name: Build LittleFS
+        run: pio run -e d1_mini -t buildfs
+
+      - name: Check layout
+        run: python3 tools/check_layout.py
+        env:
+          MPLBACKEND: Agg

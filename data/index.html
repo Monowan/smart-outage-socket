@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Smart Outage Socket</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <h1>⚡ Smart Outage Socket</h1>
+  <div id="statusBar">
+    <span id="chipTime">--:--:--</span>
+    <span id="chipDate">----.--.--</span>
+    <span id="chipNtp" class="badge offline">NTP: --</span>
+    <span id="chipWifi" class="badge offline">WiFi: --</span>
+    <span id="chipHeap" class="badge">Heap: -- KB</span>
+  </div>
+</header>
+
+<nav>
+  <button class="tabBtn active" data-tab="dashboard">Дашборд</button>
+  <button class="tabBtn" data-tab="charts">Графіки</button>
+  <button class="tabBtn" data-tab="rules">Реле та Правила</button>
+  <button class="tabBtn" data-tab="schedule">Розклад та Відключення</button>
+  <button class="tabBtn" data-tab="settings">Налаштування</button>
+</nav>
+
+<main>
+  <!-- ==================== ДАШБОРД ==================== -->
+  <section id="tab-dashboard" class="tab active">
+    <div class="grid cards">
+      <div class="card">
+        <div class="card-title">Температура</div>
+        <div class="card-value" id="valTemp">-- °C</div>
+        <div class="card-sub" id="valHum">Вологість: -- %</div>
+      </div>
+      <div class="card">
+        <div class="card-title">Напруга</div>
+        <div class="card-value" id="valVolt">-- V</div>
+        <div class="card-sub" id="valVoltAlert"></div>
+      </div>
+      <div class="card">
+        <div class="card-title">Реле</div>
+        <div class="card-value big" id="valRelay">ВИМК</div>
+        <div class="card-sub" id="valRelayReason">--</div>
+        <div class="relay-btns">
+          <button class="btn btn-on" onclick="relaySet('on')">УВІМК</button>
+          <button class="btn btn-off" onclick="relaySet('off')">ВИМК</button>
+          <button class="btn btn-auto" onclick="relaySet('auto')">АВТО</button>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-title">Термостат</div>
+        <div class="card-value" id="valTarget">-- °C</div>
+        <input type="range" id="sliderTarget" min="5" max="35" step="0.5" value="22">
+        <div class="card-sub" id="sliderVal">22 °C</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Таймер</div>
+      <div class="timer-controls">
+        <input type="number" id="timerSec" placeholder="Секунди" min="1">
+        <select id="timerMode"><option>Зворотний відлік</option><option>Циклічний</option></select>
+        <button class="btn" onclick="timerStart()">Пуск</button>
+        <button class="btn btn-outline" onclick="timerStop()">Стоп</button>
+        <div id="timerDisplay">--:--:--</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Графік відключень (24 год)</div>
+      <div id="outageTimeline" class="timeline"></div>
+      <div class="outage-hint" id="outageHint">Отримання даних...</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Усі реле</div>
+      <div id="dashboardRelays" class="relays-grid"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Входи</div>
+      <div id="dashboardInputs" class="inputs-grid"></div>
+    </div>
+  </section>
+
+  <!-- ==================== ГРАФІКИ ==================== -->
+  <section id="tab-charts" class="tab">
+    <div class="chart-wrap"><canvas id="chartTempHum"></canvas></div>
+    <div class="chart-wrap"><canvas id="chartVolt"></canvas></div>
+    <div class="chart-wrap"><canvas id="chartRelay"></canvas></div>
+    <div class="chart-wrap"><canvas id="chartCalib"></canvas></div>
+    <div class="chart-wrap"><canvas id="chartOutage"></canvas></div>
+    <div class="panel chart-controls">
+      <button class="btn" onclick="chartsRefresh">Оновити графіки</button>
+      <button class="btn btn-outline" onclick="calibStart()">Запустити автокалібрування</button>
+      <button class="btn btn-outline" onclick="calibStop()">Стоп калібрування</button>
+      <div id="calibStatus">Калібрування: не запущено</div>
+    </div>
+  </section>
+
+  <!-- ==================== РОЗКЛАД ТА ВІДКЛЮЧЕННЯ ==================== -->
+  <section id="tab-schedule" class="tab">
+    <div class="panel">
+      <div class="panel-title">Тижневий розклад (до 8 слотів)</div>
+      <div id="slotsContainer"></div>
+      <button class="btn" onclick="slotAdd()">Додати слот</button>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Налаштування відключень</div>
+      <label><input type="checkbox" id="outageEnabled"> Увімкнути моніторинг відключень</label>
+      <div class="row3">
+        <select id="outageProvider"><option>Yasno API</option><option>GitHub UA</option><option>Custom URL</option></select>
+        <input type="text" id="outageRegion" placeholder="Регіон (напр. 25)">
+        <input type="text" id="outageDso" placeholder="DSO (напр. 902)">
+        <input type="text" id="outageQueue" placeholder="Черга (напр. 3.1)">
+      </div>
+      <select id="outageScenario">
+        <option value="0">Раніше + Перегрів</option>
+        <option value="1">Лише перегрів</option>
+        <option value="2">Лише раніше</option>
+        <option value="3">Ручно</option>
+        <option value="4">Пропускати марне</option>
+        <option value="5">Лише повідомляти</option>
+      </select>
+      <input type="number" id="outageBoostDelta" placeholder="Boost Δ°C" step="0.5" min="0" max="10">
+      <button class="btn" onclick="outageRefresh()">Оновити зараз</button>
+      <button class="btn btn-outline" onclick="outageManualEdit()">Редагувати слоти вручну</button>
+    </div>
+  </section>
+
+  <!-- ==================== РЕЛЕ ТА ПРАВИЛА ==================== -->
+  <section id="tab-rules" class="tab">
+    <div class="panel">
+      <div class="panel-title">Канали Реле <button class="btn btn-sm" onclick="relayAdd()">+ Додати</button></div>
+      <div id="relaysContainer"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Входи та Кнопки <button class="btn btn-sm" onclick="inputAdd()">+ Додати</button></div>
+      <div id="inputsContainer"></div>
+    </div>
+    <div class="panel">
+      <div class="panel-title">Правила-залежності <button class="btn btn-sm" onclick="ruleAdd()">+ Додати</button></div>
+      <div id="rulesContainer"></div>
+    </div>
+  </section>
+
+  <!-- ==================== НАЛАШТУВАННЯ ==================== -->
+  <section id="tab-settings" class="tab">
+    <div class="panel">
+      <div class="panel-title">Модулі</div>
+      <label><input type="checkbox" id="setThermostat"> Термостат</label>
+      <label><input type="checkbox" id="setSchedules"> Розклад</label>
+      <label><input type="checkbox" id="setOutage"> Відключення</label>
+      <label><input type="checkbox" id="setDhtEnabled" checked> DHT11/22 увімкнено</label>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Wi-Fi</div>
+      <input type="text" id="setSsid" placeholder="SSID мережі">
+      <input type="password" id="setPass" placeholder="Пароль">
+      <input type="password" id="setApPass" placeholder="AP пароль">
+      <input type="text" id="setHostname" placeholder="Ім'я пристрою">
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Час та пояс</div>
+      <select id="setTzPreset">
+        <option value="EET-2EEST,M3.5.0/3,M10.5.0/4">Київ (EET/EEST)</option>
+        <option value="CET-1CEST,M3.5.0/2,M10.5.0/3">Варшава (CET/CEST)</option>
+        <option value="GMT0BST,M3.5.0/1,M10.5.0/2">Лондон (GMT/BST)</option>
+        <option value="UTC0">UTC</option>
+        <option value="custom">Власний POSIX рядок</option>
+      </select>
+      <input type="text" id="setTzCustom" placeholder="POSIX TZ рядок" style="display:none">
+      <input type="number" id="setNtpInterval" placeholder="NTP інтервал (хв)" min="1" max="1440" value="60">
+      <button class="btn" onclick="ntpSync()">Синхронізувати час зараз</button>
+      <div id="ntpLastSync">Остання синхронізація: --</div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Сенсори та калібрування напруги</div>
+      <input type="number" id="setVoltActual" placeholder="Значення мультиметра (V)" step="0.1">
+      <button class="btn" onclick="voltageCalib()">Калібрувати напругу</button>
+      <div id="voltCalibResult"></div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Захист реле</div>
+      <input type="number" id="setMinSwitch" placeholder="minSwitchSec (сек)" min="0" max="3600">
+      <input type="number" id="setMaxTemp" placeholder="maxSafeTempC (°C)" min="5" max="80" step="0.5">
+      <select id="setPowerRestore"><option>Відновлення після відключення</option><option>Залишати вимкненим</option></select>
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">Telegram</div>
+      <input type="password" id="setTgToken" placeholder="Bot Token (маскується)">
+      <input type="text" id="setTgChatId" placeholder="Chat ID">
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">MQTT</div>
+      <input type="text" id="setMqttHost" placeholder="Host">
+      <input type="number" id="setMqttPort" placeholder="Port" value="1883">
+      <input type="text" id="setMqttUser" placeholder="User">
+      <input type="password" id="setMqttPass" placeholder="Pass (маскується)">
+      <input type="text" id="setMqttPrefix" placeholder="Prefix">
+    </div>
+
+    <div class="panel">
+      <div class="panel-title">OLED</div>
+      <label><input type="checkbox" id="setOledEnabled"> Увімкнути</label>
+      <input type="number" id="setOledAddr" placeholder="Адреса (напр. 0x3C)">
+      <input type="number" id="setOledTimeout" placeholder="Таймаут (сек)" value="60">
+      <label><input type="checkbox" id="setOledAutoRotate"> Авто-ротація</label>
+    </div>
+
+    <div class="panel actions">
+      <div class="panel-title">Дії</div>
+      <button class="btn" onclick="settingsBackup()">Бекап конфігу</button>
+      <input type="file" id="settingsRestoreFile" accept=".json" style="display:none">
+      <button class="btn btn-outline" onclick="document.getElementById('settingsRestoreFile').click()">Відновити конфігу</button>
+      <button class="btn" onclick="settingsExportCsv">CSV експорт</button>
+      <a href="/update" class="btn btn-outline" target="_blank">OTA оновлення</a>
+      <button class="btn btn-danger" onclick="settingsReboot()">Перезавантажити пристрій</button>
+    </div>
+  </section>
+</main>
+
+<script src="/app.js"></script>
+</body>
+</html>
