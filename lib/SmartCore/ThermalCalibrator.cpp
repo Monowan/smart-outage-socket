@@ -33,7 +33,7 @@ void ThermalCalibrator::startCalibration(ThermalModel& tm, RuntimeStatus& st, fl
     _relayOffTracked = false;
 
     // Записуємо точку 0
-    if (tm.pointCount < 60) {
+    if (tm.pointCount < 20) {
         tm.points[tm.pointCount].elapsedMin = 0;
         tm.points[tm.pointCount].tempC = currentTemp;
         tm.pointCount++;
@@ -181,7 +181,7 @@ ModuleDecision ThermalCalibrator::tick(ThermalModel& tm, RuntimeStatus& st, floa
         st.calibElapsedMin = elapsedMin;
 
         if (_lastPointSec == 0 || elapsedSec - _lastPointSec >= 60u) {
-            if (tm.pointCount < 60) {
+            if (tm.pointCount < 20) {
                 tm.points[tm.pointCount].elapsedMin = elapsedMin;
                 tm.points[tm.pointCount].tempC = currentTemp;
                 tm.pointCount++;
