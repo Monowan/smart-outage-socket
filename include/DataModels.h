@@ -150,7 +150,7 @@ typedef struct {
     bool outageBoostActive;
     bool outageConflictDetected;
     float effectiveTargetTempC;
-    char advisorNote[12];
+    char advisorNote[32];
 } RuntimeStatus;
 
 typedef struct {
