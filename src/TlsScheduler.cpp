@@ -19,11 +19,7 @@ void TlsScheduler::release() {
     _busy = false;
 }
 
-WiFiClientSecure& TlsScheduler::client() {
-    _client.setInsecure();
-    _client.setTimeout(4500);
-    if (ESP.getFreeHeap() >= 20000) {
-        _client.setBufferSizes(4096, 1024);
-    }
+PlatTlsClient& TlsScheduler::client() {
+    platTlsTune(_client);
     return _client;
 }

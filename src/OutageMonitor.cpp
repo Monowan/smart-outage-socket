@@ -46,7 +46,7 @@ void OutageMonitor::refreshNow(uint32_t nowMs) {
         return;
     }
 
-    BearSSL::WiFiClientSecure& client = _tls->client();
+    PlatTlsClient& client = _tls->client();
 
     // Будуємо URL за провайдером
     String url;

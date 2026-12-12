@@ -9,6 +9,9 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        env: [d1_mini, nodemcuv2, generic_esp8266, esp32dev, esp32-c3-devkitc-1, native]
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -23,13 +26,16 @@ jobs:
           pip install platformio "schemdraw[matplotlib]" pillow websocket-client
 
       - name: Run native tests
+        if: matrix.env == 'native'
         run: pio test -e native
 
       - name: Build firmware
-        run: pio run -e d1_mini
+        if: matrix.env != 'native'
+        run: pio run -e ${{ matrix.env }}
 
       - name: Build LittleFS
-        run: pio run -e d1_mini -t buildfs
+        if: matrix.env != 'native'
+        run: pio run -e ${{ matrix.env }} -t buildfs
 
       - name: Check layout
         run: python3 tools/check_layout.py

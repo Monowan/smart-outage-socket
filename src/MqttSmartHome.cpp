@@ -1,6 +1,6 @@
 #include <Arduino.h>
 #include <PubSubClient.h>
-#include <ESP8266WiFi.h>
+#include "PlatformCompat.h"
 #include <ArduinoJson.h>
 #include "MqttSmartHome.h"
 #include "ConfigPins.h"

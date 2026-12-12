@@ -1,5 +1,5 @@
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
+#include "PlatformCompat.h"
 #include <ArduinoJson.h>
 #include "TelegramBotModule.h"
 #include "TlsScheduler.h"

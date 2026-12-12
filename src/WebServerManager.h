@@ -2,8 +2,7 @@
 #define WEBSERVERMANAGER_H
 
 #include <Arduino.h>
-#include <ESP8266WebServer.h>
-#include <ESP8266HTTPUpdateServer.h>
+#include "PlatformCompat.h"
 #include <LittleFS.h>
 #include <ArduinoJson.h>
 #include "DataModels.h"
@@ -37,8 +36,8 @@ private:
     NetworkManager* _net = nullptr;
     HistoryLogger* _hist = nullptr;
 
-    ESP8266WebServer* _server = nullptr;
-    ESP8266HTTPUpdateServer* _httpUpdater = nullptr;
+    PlatWebServer* _server = nullptr;
+    PlatUpdateServer* _httpUpdater = nullptr;
 
     uint32_t _rebootMs = 0;
     bool _rebootPending = false;

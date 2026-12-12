@@ -2,8 +2,12 @@
 #define OUTAGEMONITOR_H
 
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
+#include "PlatformCompat.h"
+#if defined(ESP8266)
 #include <ESP8266HTTPClient.h>
+#else
+#include <HTTPClient.h>
+#endif
 #include <ArduinoJson.h>
 #include "../include/DataModels.h"
 #include "TlsScheduler.h"

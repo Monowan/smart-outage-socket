@@ -2,16 +2,9 @@
 #define NETWORKMANAGER_H
 
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
-#include <DNSServer.h>
-#include <ESP8266mDNS.h>
+#include "PlatformCompat.h"
 #include <time.h>
-#include <coredecls.h>
-#include <sntp.h>
 #include "DataModels.h"
-
-// Глобальна C-сумісна функція для керування періодом SNTP-опитування
-extern "C" uint32_t sntp_update_delay_MS_rfc_not_less_than_15000();
 
 class NetworkManager {
 public:

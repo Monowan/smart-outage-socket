@@ -1,11 +1,7 @@
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
-#include <DNSServer.h>
-#include <ESP8266mDNS.h>
-#include <time.h>
-#include <coredecls.h>
-#include <sntp.h>
 #include "NetworkManager.h"
+#include "PlatformTime.h"
+#include <time.h>
 
 // Static state
 char NetworkManager::_tzBuf[30] = "EET-2EEST,M3.5.0/3,M10.5.0/4";
@@ -19,11 +15,12 @@ uint32_t NetworkManager::_lastRouterCheckMs = 0;
 uint32_t NetworkManager::_lastNtpCheckMs = 0;
 DNSServer NetworkManager::_dnsServer;
 
+#if defined(ESP8266)
 // File-scope statics for SNTP polling period control (accessible by extern "C" function)
 static uint16_t s_ntpIntervalMin = 60;
 static volatile bool s_ntpSyncedOnce = false;
 
-// C-сумісна функція для керування періодом SNTP-опитування
+// C-сумісна функція для керування періодом SNTP-опитування (ESP8266 LWIP)
 extern "C" uint32_t sntp_update_delay_MS_rfc_not_less_than_15000() {
     if (!s_ntpSyncedOnce) {
         return 15000UL;  // поки не синхронізовано — кожні 15 сек
@@ -31,12 +28,13 @@ extern "C" uint32_t sntp_update_delay_MS_rfc_not_less_than_15000() {
     uint32_t ms = (uint32_t)s_ntpIntervalMin * 60000UL;
     return (ms < 15000UL) ? 15000UL : ms;
 }
+#endif // ESP8266
 
 void NetworkManager::begin(const AppConfig& cfg) {
     if (strlen(cfg.wifiSsid) > 0) {
         // Спроба підключення до STA
         WiFi.mode(WIFI_STA);
-        WiFi.hostname(cfg.deviceName);
+        platSetHostname(cfg.deviceName);
         WiFi.begin(cfg.wifiSsid, cfg.wifiPass);
         _wifiStartMs = millis();
         _staTried = true;
@@ -88,18 +86,21 @@ void NetworkManager::applyTimezoneAndNtp(const AppConfig& cfg) {
     _ntp2Buf[sizeof(_ntp2Buf) - 1] = '\0';
 
     // Миттєва зміна часового поясу
-    setenv("TZ", _tzBuf, 1);
-    tzset();
+    PlatformTime::applyTimezone(_tzBuf);
+
+    // Період синхронізації
+    PlatformTime::setSyncIntervalMinutes(cfg.ntpSyncIntervalMin);
+#if defined(ESP8266)
+    s_ntpIntervalMin = cfg.ntpSyncIntervalMin ? cfg.ntpSyncIntervalMin : 60;
+#endif
 
     if (WiFi.status() == WL_CONNECTED) {
-        configTime(_tzBuf, _ntp1Buf, _ntp2Buf, "ua.pool.ntp.org");
+        PlatformTime::start(_tzBuf, _ntp1Buf, _ntp2Buf, "ua.pool.ntp.org");
     }
 }
 
 void NetworkManager::syncTimeNow(const AppConfig& /*cfg*/) {
-    sntp_stop();
-    configTime(_tzBuf, _ntp1Buf, _ntp2Buf, "ua.pool.ntp.org");
-    sntp_init();
+    PlatformTime::syncNow(_ntp1Buf, _ntp2Buf, "ua.pool.ntp.org");
 }
 
 void NetworkManager::tick(uint32_t nowMs, const AppConfig& cfg, RuntimeStatus& st) {
@@ -108,11 +109,13 @@ void NetworkManager::tick(uint32_t nowMs, const AppConfig& cfg, RuntimeStatus& s
     st.timeSynced = (st.currentEpoch > 1700000000UL);
 
     if (st.timeSynced) {
+#if defined(ESP8266)
         s_ntpSyncedOnce = true;
+#endif
     }
 
     // Оновлюємо mDNS
-    MDNS.update();
+    platMdnsUpdate();
 
     // Обробка DNS запитів (якщо в AP режимі)
     if (_apStarted) {
@@ -176,6 +179,11 @@ void NetworkManager::tick(uint32_t nowMs, const AppConfig& cfg, RuntimeStatus& s
             ntpNeeded = true;
         }
 
+        // ESP32: власний таймер ресинхронізації
+        if (PlatformTime::tick()) {
+            ntpNeeded = true;
+        }
+
         if (ntpNeeded) {
             syncTimeNow(cfg);
             _lastNtpCheckMs = nowMs;
@@ -195,7 +203,7 @@ void NetworkManager::tick(uint32_t nowMs, const AppConfig& cfg, RuntimeStatus& s
                 st.ipStr[0] = '\0';
             }
         } else {
-            // В AP режимі — перевіряємо чи з'явився роутер кожні 5 хв
+            // В AP режимі — перевіряємо чи з'явиться роутер кожні 5 хв
             if (nowMs - _lastRouterCheckMs >= 300000UL) {
                 _lastRouterCheckMs = nowMs;
                 // Спроба реконекту до STA без скидання AP

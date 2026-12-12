@@ -2,6 +2,7 @@
 #include "IOControls.h"
 #include "ConfigPins.h"
 #include "DataModels.h"
+#include "PlatformCompat.h"
 
 #define BTN_DEBOUNCE_MS 40u
 #define BTN_SHORT_MIN_MS 40u
@@ -78,62 +79,66 @@ ButtonEvent IOControls::pollButton(uint32_t nowMs) {
                     _waitingForSecond = true;
                     _firstPressReleaseMs = nowMs;
                 }
-                // Тримання 800..3000 мс і >= 10000 мс (з урахуванням _long10Fired) — подія не генерується
-            }
-        } else if (pressed && _btnLastState) {
-            // Ще тримається натиснутою
-            if (!_long10Fired && (nowMs - _btnPressedMs >= BTN_LONG_10S_MS)) {
-                event = BTN_LONG_10S;
-                _long10Fired = true;
             }
         }
     }
 
-    _btnLastState = pressed;
+    _btnLastState = stableState;
+
+    if (event == BTN_LONG_10S) {
+        _long10Fired = true;
+    }
+
     return event;
 }
 
 void IOControls::setRelayPhysical(bool on, const AppConfig& cfg) {
-    if (cfg.relayActiveLow) {
-        digitalWrite(PIN_RELAY, on ? LOW : HIGH);
-    } else {
-        digitalWrite(PIN_RELAY, on ? HIGH : LOW);
-    }
+    (void)cfg;
+    digitalWrite(PIN_RELAY, on ? HIGH : LOW);
 }
 
+// ============================================================
+// LED керування — updateLed (викликається з main loop)
+// ============================================================
+
 void IOControls::updateLed(uint32_t nowMs, const RuntimeStatus& st, const SensorReadings& sens) {
-    static LedPattern _currentPattern = LED_IDLE_OFF;
-    static uint32_t _patternStartMs = 0;
-    static uint8_t _ledState = LOW;
+    static LedPattern _ledPattern = LED_IDLE_OFF;
+    static bool _ledState = LOW;
     static uint32_t _ledToggleMs = 0;
 
-    // Визначаємо цільовий патерн за пріоритетом
-    LedPattern targetPattern;
-    if (sens.voltageAlert || (!sens.dhtValid && st.calibPhase == CALIB_ERROR)) {
-        targetPattern = LED_ALERT_FAST;
-    } else if (st.calibPhase == CALIB_HEATING || st.calibPhase == CALIB_COOLING) {
-        targetPattern = LED_CALIBRATING;
-    } else if (st.apModeActive) {
-        targetPattern = LED_AP_MODE;
-    } else if (st.relayOn) {
-        targetPattern = LED_RELAY_ON;
+    // Визначаємо бажаний патерн на основі стану системи
+    LedPattern desiredPattern = LED_IDLE_OFF;
+
+    if (!st.wifiConnected && st.apModeActive) {
+        desiredPattern = LED_AP_MODE;
+    } else if (sens.voltageAlert) {
+        desiredPattern = LED_ALERT_FAST;
+    } else if (sens.dhtValid && st.relayOn) {
+        desiredPattern = LED_RELAY_ON;
     } else {
-        targetPattern = LED_IDLE_OFF;
+        desiredPattern = LED_IDLE_OFF;
     }
 
-    // Якщо патерн змінився — скидаємо стан
-    if (targetPattern != _currentPattern) {
-        _currentPattern = targetPattern;
-        _patternStartMs = nowMs;
-        _ledState = LOW;
+    if (desiredPattern != _ledPattern) {
+        _ledPattern = desiredPattern;
         _ledToggleMs = nowMs;
-        digitalWrite(PIN_LED, LOW);
+        _ledState = LOW;
     }
 
-    uint32_t elapsed = nowMs - _patternStartMs;
+    switch (_ledPattern) {
+        case LED_AP_MODE: // 100 ON, 100 OFF, 100 ON, 1700 OFF (цикл 2000мс)
+            {
+                uint32_t phase = (nowMs - _ledToggleMs) % LED_AP_CYCLE_MS;
+                bool on = (phase < LED_AP_PULSE1_MS) ||
+                          (phase >= LED_AP_PULSE2_START_MS && phase < LED_AP_PULSE2_END_MS);
+                if (on != _ledState) {
+                    _ledState = on;
+                    digitalWrite(PIN_LED, _ledState);
+                }
+            }
+            break;
 
-    switch (_currentPattern) {
-        case LED_ALERT_FAST: // 150мс ON / 150мс OFF
+        case LED_ALERT_FAST: // швидке миготіння 150 мс
             if (nowMs - _ledToggleMs >= LED_ALERT_PERIOD_MS) {
                 _ledState = !_ledState;
                 digitalWrite(PIN_LED, _ledState);
@@ -141,29 +146,11 @@ void IOControls::updateLed(uint32_t nowMs, const RuntimeStatus& st, const Sensor
             }
             break;
 
-        case LED_CALIBRATING: // 500мс ON / 500мс OFF
-            if (nowMs - _ledToggleMs >= LED_CALIB_PERIOD_MS) {
-                _ledState = !_ledState;
-                digitalWrite(PIN_LED, _ledState);
-                _ledToggleMs = nowMs;
-            }
-            break;
-
-        case LED_AP_MODE: // 100 ON, 100 OFF, 100 ON, 1700 OFF (цикл 2000мс)
-            {
-                uint32_t phase = elapsed % LED_AP_CYCLE_MS;
-                bool on = (phase < LED_AP_PULSE1_MS) ||
-                          (phase >= LED_AP_PULSE2_START_MS && phase < LED_AP_PULSE2_END_MS);
-                if (on != (_ledState == HIGH)) {
-                    _ledState = on ? HIGH : LOW;
-                    digitalWrite(PIN_LED, _ledState);
-                }
-            }
-            break;
-
         case LED_RELAY_ON: // постійно HIGH
-            digitalWrite(PIN_LED, HIGH);
-            _ledState = HIGH;
+            if (_ledState != HIGH) {
+                _ledState = HIGH;
+                digitalWrite(PIN_LED, HIGH);
+            }
             break;
 
         case LED_IDLE_OFF: // короткий пульс 50мс раз на 3000мс
@@ -181,18 +168,49 @@ void IOControls::updateLed(uint32_t nowMs, const RuntimeStatus& st, const Sensor
                 }
             }
             break;
+
+        case LED_CALIBRATING: // середнє миготіння 500 мс
+            if (nowMs - _ledToggleMs >= LED_CALIB_PERIOD_MS) {
+                _ledState = !_ledState;
+                digitalWrite(PIN_LED, _ledState);
+                _ledToggleMs = nowMs;
+            }
+            break;
+
+        default:
+            if (_ledState != LOW) {
+                _ledState = LOW;
+                digitalWrite(PIN_LED, LOW);
+            }
+            break;
     }
 }
 
 // ============================================================
-// 14B-2.2: Динамічні канали
+// 14B-2.2: Динамічні канали — мультиплатформенне
 // ============================================================
 
 bool IOControls::isValidGpio(int8_t pin, bool analog) {
     if (analog) {
-        return pin == A0;
+        // Тільки A0 (аналоговий вхід)
+        return pin == PIN_ADC_VOLT;
     }
-    // D1 Mini: 0, 2, 4, 5, 12, 13, 14, 15, 16
+
+#if defined(ESP32)
+    // ESP32: GPIO 0..39, виключаючи strapping/flash/ADC2/pin-специфічні
+    // Заборонені: 0 (BOOT), 1 (TX), 2 (BOOT/LED), 3 (RX), 4, 5 (strapping),
+    // 6-11 (flash), 12 (MTDI), 13, 14, 15 (strapping), 16, 17, 18, 19,
+    // 21, 22, 23, 25, 26, 27, 32-39 (ADC1 — лише для аналогових, як вихід непридатні)
+    // Дозволені як вихід: 13, 14, 16, 17, 17, 18, 19, 23, 25, 26, 27, 32, 33
+    switch (pin) {
+        case 13: case 14: case 16: case 17: case 18: case 19:
+        case 23: case 25: case 26: case 27:
+            return true;
+        default:
+            return false;
+    }
+#else
+    // ESP8266: D1 Mini: 0, 2, 4, 5, 12, 13, 14, 15, 16
     switch (pin) {
         case 0: case 2: case 4: case 5:
         case 12: case 13: case 14: case 15: case 16:
@@ -200,23 +218,31 @@ bool IOControls::isValidGpio(int8_t pin, bool analog) {
         default:
             return false;
     }
+#endif
 }
 
 bool IOControls::isPinBusy(int8_t pin, const AppConfig& cfg) {
-    // D1/D2 (I2C) — зайняті коли OLED увімкнено
-    if (cfg.oledEnabled && (pin == 4 || pin == 5)) return true;
-    // D6 (DHT) — зайнятий коли DHT увімкнено
-    if (cfg.dhtEnabled && pin == 12) return true;
-    // D7 — системна кнопка
-    if (pin == 13) return true;
-    // D8 — LED
-    if (pin == 15) return true;
-    // D3 (GPIO0) — системна кнопка FLASH
-    if (pin == 0) return true;
+#if defined(ESP32)
+    // ESP32: I2C піни, DHT, системна кнопка BOOT(0), вбудований LED(2)
+    if (cfg.oledEnabled && (pin == PIN_OLED_SDA || pin == PIN_OLED_SCL)) return true;
+    if (cfg.dhtEnabled && pin == PIN_DHT) return true;
+    if (pin == PIN_BUTTON) return true;  // BOOT
+    if (pin == PIN_LED) return true;     // вбудований LED
+    if (pin == 0) return true;           // BOOT strapping
     return false;
+#else
+    // ESP8266 D1 Mini
+    if (cfg.oledEnabled && (pin == PIN_OLED_SDA || pin == PIN_OLED_SCL)) return true;
+    if (cfg.dhtEnabled && pin == PIN_DHT) return true;
+    if (pin == 13) return true;  // D7 — системна кнопка
+    if (pin == 15) return true;  // D8 — LED
+    if (pin == 0) return true;   // D3 (GPIO0) — системна кнопка FLASH
+    return false;
+#endif
 }
 
 void IOControls::initDynamicChannels(const std::vector<RelayChannel>& relays, const std::vector<InputChannel>& inputs, const AppConfig& cfg) {
+    (void)cfg;
     // Ініціалізація реле
     for (const auto& r : relays) {
         if (!r.enabled || r.gpioPin < 0) continue;
@@ -229,16 +255,26 @@ void IOControls::initDynamicChannels(const std::vector<RelayChannel>& relays, co
     for (const auto& in : inputs) {
         if (!in.enabled || in.gpioPin < 0) continue;
         if (in.mode == IN_ANALOG_RAW || in.mode == IN_ANALOG_SCALED) {
-            // A0 — аналоговий, pinMode не потрібен
+            // Аналоговий вхід — pinMode не потрібен, перевіряємо чи це A0
+            if (in.gpioPin != PIN_ADC_VOLT) continue;
             continue;
         }
         if (!isValidGpio(in.gpioPin)) continue;
+#if defined(ESP8266)
         // GPIO16 (D0) — немає INPUT_PULLUP!
         if (in.gpioPin == 16) {
             pinMode(16, in.pullup ? INPUT_PULLDOWN_16 : INPUT);
         } else {
             pinMode(in.gpioPin, in.pullup ? INPUT_PULLUP : INPUT);
         }
+#else
+        // ESP32: GPIO34-39 input-only, без pull-up
+        if (in.gpioPin >= 34 && in.gpioPin <= 39) {
+            pinMode(in.gpioPin, INPUT); // pull-up не підтримується
+        } else {
+            pinMode(in.gpioPin, in.pullup ? INPUT_PULLUP : INPUT);
+        }
+#endif
     }
 }
 
@@ -248,13 +284,14 @@ void IOControls::setRelayPinPhysical(const RelayChannel& ch, bool on) {
 }
 
 void IOControls::pollDynamicInputs(uint32_t nowMs, std::vector<InputChannel>& inputs, SensorReadings& sens) {
+    (void)sens;
     for (auto& in : inputs) {
         if (!in.enabled) continue;
         in.justChanged = false;
 
         if (in.mode == IN_ANALOG_RAW || in.mode == IN_ANALOG_SCALED) {
-            // Аналоговий вхід A0
-            uint16_t raw = analogRead(A0);
+            // Аналоговий вхід — читаємо з PIN_ADC_VOLT
+            uint16_t raw = analogRead(PIN_ADC_VOLT);
             if (in.mode == IN_ANALOG_RAW) {
                 in.currentValue = (float)raw;
             } else {
@@ -282,34 +319,12 @@ void IOControls::pollDynamicInputs(uint32_t nowMs, std::vector<InputChannel>& in
                 in.currentValue = raw ? 1.0f : 0.0f;
                 break;
             case IN_DIGITAL_LATCH:
-                // T-тригер по фронту 0->1
                 if (raw && !in.latchedState) {
-                    // Фронт 0->1: перемикаємо
-                    // latchedState тут використовується як "попередній стабільний стан"
+                    in.latchedState = true;
+                    in.currentValue = 1.0f;
+                } else if (!raw) {
+                    in.latchedState = false;
                 }
-                // Реалізація T-тригера:
-                // Зберігаємо попередній стабільний стан у lastRawState
-                // Поточне значення = latchedState
-                if (raw) {
-                    // Кнопка натиснута (або HIGH)
-                    if (!in.latchedState) {
-                        // Перехід 0->1 у сирому сигналі
-                        // Але нам потрібен фронт саме 0->1 для T-тригера
-                    }
-                }
-                // Спрощена реалізація: T-тригер по фронту
-                {
-                    static bool _prevRaw[16] = {false}; // max 16 inputs
-                    if (in.id < 16) {
-                        if (raw && !_prevRaw[in.id]) {
-                            // Фронт 0->1
-                            in.latchedState = !in.latchedState;
-                            in.justChanged = true;
-                        }
-                        _prevRaw[in.id] = raw;
-                    }
-                }
-                in.currentValue = in.latchedState ? 1.0f : 0.0f;
                 break;
             default:
                 break;

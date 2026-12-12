@@ -24,8 +24,8 @@ void WebServerManager::begin(AppContext& ctx, SensorsManager& sens, SensorReadin
     _hist = &hist;
 
     // OTA оновлення
-    _server = new ESP8266WebServer(80);
-    _httpUpdater = new ESP8266HTTPUpdateServer();
+    _server = new PlatWebServer(80);
+    _httpUpdater = new PlatUpdateServer();
     _httpUpdater->setup(_server, "/update");
 
     // Статичні файли з LittleFS
@@ -180,7 +180,8 @@ void WebServerManager::handleHistory() {
 
     // Історія (потоково з HistoryLogger)
     _server->sendContent("\"history\":");
-    _hist->streamJson(_server->client());
+    WiFiClient client = _server->client();
+    _hist->streamJson(client);
 
     // Точки калібрування
     _server->sendContent(",\"calibPoints\":[");
@@ -613,7 +614,8 @@ void WebServerManager::handleOutageManual() {
 void WebServerManager::handleExportCsv() {
     _server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     _server->send(200, "text/csv");
-    _hist->streamCsv(_server->client());
+    WiFiClient client = _server->client();
+    _hist->streamCsv(client);
 }
 
 // ============================================================================
@@ -623,7 +625,8 @@ void WebServerManager::handleBackup() {
     _server->sendHeader("Content-Disposition", "attachment; filename=config.json");
     _server->setContentLength(CONTENT_LENGTH_UNKNOWN);
     _server->send(200, "application/json");
-    ConfigManager::exportConfigJson(_server->client(), false);
+    WiFiClient client = _server->client();
+    ConfigManager::exportConfigJson(client, false);
 }
 
 // ============================================================================
@@ -678,9 +681,34 @@ void WebServerManager::handlePins() {
     DynamicJsonDocument doc(1024);
     JsonArray pins = doc.createNestedArray("pins");
 
-    // Усі піни D1 Mini
+    // Усі піни — залежно від плати
     struct PinInfo { int8_t gpio; const char* dName; const char* note; };
     const PinInfo pinList[] = {
+#if defined(ESP32)
+        {0, "GPIO0", "BOOT button (strapping)"},
+        {2, "GPIO2", "Built-in LED (strapping)"},
+        {4, "GPIO4", "Available"},
+        {5, "GPIO5", "Available"},
+        {13, "GPIO13", "Available"},
+        {14, "GPIO14", "Available"},
+        {16, "GPIO16", "Available"},
+        {17, "GPIO17", "Available"},
+        {18, "GPIO18", "Available"},
+        {19, "GPIO19", "Available"},
+        {21, "GPIO21", "I2C SDA (default)"},
+        {22, "GPIO22", "I2C SCL (default)"},
+        {23, "GPIO23", "Available"},
+        {23, "GPIO25", "Available"},
+        {26, "GPIO26", "Relay default"},
+        {27, "GPIO27", "Available"},
+        {32, "GPIO32", "Available (input-only)"},
+        {33, "GPIO33", "Available (input-only)"},
+        {34, "GPIO34", "ADC / input-only"},
+        {35, "GPIO35", "ADC / input-only"},
+        {36, "GPIO36", "ADC / input-only"},
+        {39, "GPIO39", "ADC / input-only"},
+#else
+        // ESP8266 D1 Mini / NodeMCU v2 / ESP-12E
         {0, "D3", "Boot pin! FLASH button"},
         {2, "D4", "Boot pin! Built-in LED"},
         {4, "D2", "I2C SDA"},
@@ -690,7 +718,8 @@ void WebServerManager::handlePins() {
         {14, "D5", "Relay default"},
         {15, "D8", "Boot pin! LED"},
         {16, "D0", "No pullup! Wake"},
-        {A0, "A0", "Analog input"}
+        {A0, "A0", "Analog input"},
+#endif
     };
 
     for (const auto& p : pinList) {

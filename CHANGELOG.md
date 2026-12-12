@@ -1,5 +1,28 @@
 # Changelog
 
+## [1.1.0] — 2026-12-12
+
+### Додано
+- **Мультиплатформність** — підтримка ESP8266 (d1_mini, nodemcuv2, generic_esp8266) та ESP32 (esp32dev, esp32-c3-devkitc-02)
+- **Платформо-незалежний шар** — PlatformCompat.h (WiFi/mDNS/WebServer/TLS/OTA), PlatformTime.h (NTP/SNTP), ConfigPins.h з board-specific пінами
+- **Оновлений CI** — матриця збірки: 3 ESP8266 + 2 ESP32 envs + native tests
+- **Готові пребілди** — firmware.bin + littlefs.bin для всіх 5 платформ
+
+### Змінено
+- NetworkManager, WebServerManager, TlsScheduler, OutageMonitor, MqttSmartHome, TelegramBotModule, IOControls, SensorsManager — переписано під обидві архітектури
+- ADC: ESP8266 10-bit (1023/3.2V), ESP32 12-bit (4095/3.3V) з attenuation
+- GPIO валідація: board-specific списки дозволених пінів
+- SNTP: ESP8266 через sntp_update_delay_MS... hook, ESP32 через esp_sntp + configTzTime
+- MDNS.update() — лише ESP8266; ESP32 не потребує оновлення
+- TLS: BearSSL WiFiClientSecure (ESP8266) vs NetworkClientSecure (ESP32); setBufferSizes лише ESP8266
+- OTA: ESP8266HTTPUpdateServer / ESP32 HTTPUpdateServer (спільний API)
+
+### Виправлено
+- ESP32 WebServer Print& reference (WiFiClient копіюється)
+- ESP32 MDNS без update()
+- ESP32 GPIO34-39 input-only handling
+- ESP32 ADC1 only (GPIO32-39), ADC2 уникано
+
 ## [1.0.0] — 2026-12-11
 
 ### Додано

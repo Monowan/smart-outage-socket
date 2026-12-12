@@ -2,7 +2,7 @@
 #define TLSSCHEDULER_H
 
 #include <Arduino.h>
-#include <ESP8266WiFi.h>
+#include "PlatformCompat.h"
 
 class TlsScheduler {
 public:
@@ -18,13 +18,13 @@ public:
     void release();
 
     // Отримати посилання на клієнт (перед використанням потрібно acquire()).
-    // Налаштовує setInsecure(), setTimeout(4500), setBufferSizes(4096, 1024).
-    WiFiClientSecure& client();
+    // Налаштовує setInsecure(), setTimeout(4500), setBufferSizes(4096, 1024) [ESP8266].
+    PlatTlsClient& client();
 
     bool isBusy() const { return _busy; }
 
 private:
-    WiFiClientSecure _client;
+    PlatTlsClient _client;
     volatile bool _busy;
 };
 

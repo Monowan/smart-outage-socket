@@ -1,14 +1,26 @@
 # Smart Outage Socket
 
-Розумна Wi-Fi розетка / міні-ПЛК на **ESP8266 (Wemos D1 Mini)** з контролем напруги, автокалібруванням нагріву, моніторингом відключень світла, мультиреле, OLED, Web UI та Telegram.
+Розумна Wi-Fi розетка / міні-ПЛК на **ESP8266 (Wemos D1 Mini, NodeMCU v2/v3, ESP-12E)** та **ESP32 (ESP32-WROOM-32 DevKit V1, ESP32-C3 DevKitC-02)** з контролем напруги, автокалібруванням нагріву, моніторингом відключень світла, мультиреле, OLED, Web UI та Telegram.
 
 ![CI](https://github.com/Monowan/smart-outage-socket/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/Monowan/smart-outage-socket)
 ![License](https://img.shields.io/badge/license-MIT-green)
-![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP8266-blue)
+![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP8266%20%7C%20ESP32-blue)
 ![Multi-Relay](https://img.shields.io/badge/Multi--Relay-PLC-orange)
 ![Home Assistant](https://img.shields.io/badge/Home%20Assistant-MQTT-blue)
 ![Telegram](https://img.shields.io/badge/Telegram-Bot-blue)
+
+## Підтримувані платформи
+
+| Платформа | Плата | MCU | RAM | Flash | Статус |
+|-----------|-------|-----|-----|-------|--------|
+| **ESP8266** | `d1_mini` (Wemos D1 Mini) | ESP8266EX | 80 KB | 1 MB | ✅ |
+| **ESP8266** | `nodemcuv2` (NodeMCU v2/v3) | ESP8266EX | 80 KB | 4 MB | ✅ |
+| **ESP8266** | `generic_esp8266` (ESP-12E) | ESP8266EX | 80 KB | 4 MB | ✅ |
+| **ESP32** | `esp32dev` (DOIT ESP32 DEVKIT V1) | ESP32-WROOM-32 | 320 KB | 4 MB | ✅ |
+| **ESP32** | `esp32-c3-devkitc-02` | ESP32-C3 | 320 KB | 4 MB | ✅ |
+
+Усі збірки проходять CI (native tests + firmware + LittleFS). Готові пребілди доступні у [Releases](https://github.com/Monowan/smart-outage-socket/releases).
 
 ## Зміст
 

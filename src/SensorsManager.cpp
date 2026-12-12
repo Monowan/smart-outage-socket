@@ -3,6 +3,7 @@
 #include "SensorsManager.h"
 #include "ConfigPins.h"
 #include "DataModels.h"
+#include "PlatformCompat.h"
 
 #define DHT_READ_INTERVAL_MS 3000u
 #define VOLT_READ_INTERVAL_MS 200u
@@ -11,8 +12,9 @@
 #define VOLT_PROTECTION_DELAY_MS 1000u
 #define VOLT_ALERT_CLEAR_MS 5000u
 #define VOLT_SAFE_MARGIN_V 5.0f
-#define ADC_MAX 1023.0f
-#define ADC_REF_V 3.2f
+// ADC константи виносяться в PlatformCompat/ConfigPins
+#define ADC_MAX       platAdcMax()
+#define ADC_REF_V     platAdcRefV()
 
 SensorsManager::SensorsManager()
     : _dht(nullptr)
@@ -36,6 +38,11 @@ void SensorsManager::begin(const AppConfig& cfg, SensorReadings& out) {
     }
     _dht = new DHT(PIN_DHT, _dhtType);
     _dht->begin();
+
+#if defined(ESP32)
+    // ESP32 ADC: налаштування атенюації для коректного діапазону 0..3.3В
+    analogSetPinAttenuation(PIN_ADC_VOLT, ADC_11db);
+#endif
 
     _lastDhtMs = 0;
     _emaInitialized = false;
