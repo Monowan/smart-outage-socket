@@ -36,11 +36,11 @@
 
 | Дашборд | Графіки |
 |---------|---------|
-| ![Дашборд](docs/assets/ui_dashboard_2.png) | ![Графіки](docs/assets/ui_charts_2.png) |
-| **Таймлайн реле (24 години)** | **Мобільна версія** |
-| ![Таймлайн реле](docs/assets/ui_relay_timeline.png) | ![Мобільна](docs/assets/ui_mobile_2.png) |
-| **Конструктор Реле і Правил** | **Налаштування Telegram** |
-| ![Правила](docs/assets/ui_rules_2.png) | ![Telegram](docs/assets/ui_telegram.png) |
+| ![Дашборд](docs/assets/web_dashboard_real.png) | ![Графіки](docs/assets/web_charts_real.png) |
+| **Таймлайн реле (24 години)** | **Розклад** |
+| ![Таймлайн реле](docs/assets/web_rules_real.png) | ![Розклад](docs/assets/web_schedule_real.png) |
+| **Налаштування** | |
+| ![Налаштування](docs/assets/web_settings_real.png) | |
 
 [Усі екрани Web UI](docs/WEB_UI.md)
 
@@ -254,7 +254,7 @@ pio run -e d1_mini -t uploadfs
 
 | Питання | Відповідь |
 |---------|-----------|
-| Чи можна використовувати ESP32? | Ні, тільки ESP8266 (Wemos D1 Mini) |
+| Чи можна використовувати ESP32? | Так, ESP8266 і ESP32 (esp32dev, esp32-c3-devkitc-02) |
 | Чи потрібен зовнішній CDN? | Ні, все офлайн, без зовнішніх залежностей |
 | Скільки реле можна додати? | Довільна кількість (обмежено GPIO) |
 | Чи працює без OLED? | Так, OLED опціональний |
