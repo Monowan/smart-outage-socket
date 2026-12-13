@@ -1,6 +1,6 @@
 # Smart Outage Socket
 
-Розумна Wi-Fi розетка / міні-ПЛК на **ESP8266 (Wemos D1 Mini, NodeMCU v2/v3, ESP-12E)** та **ESP32 (ESP32-WROOM-32 DevKit V1, ESP32-C3 DevKitC-02)** з контролем напруги, автокалібруванням нагріву, мультиреле, OLED, Web UI та Telegram.
+Розумна Wi-Fi розетка / міні-ПЛК на **ESP8266 (Wemos D1 Mini, NodeMCU v2/v3, ESP-12E)** та **ESP32 (ESP32-WROOM-32 DevKit V1, ESP32-C3 DevKitC-02)** з автокалібруванням нагріву, мультиреле, OLED, Web UI та Telegram.
 
 ![CI](https://github.com/Monowan/smart-outage-socket/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/Monowan/smart-outage-socket)
@@ -67,10 +67,6 @@
 **Екран 4 — Режим AP:** SSID, пароль, IP 192.168.4.1 для першого налаштування через Captive Portal.
 
 ![OLED екран 4](docs/assets/oled_screen4.png)
-
-**Екран 5 — Енергія:** спожито кВт·год, вільна пам'ять, стани вхідів IN0–IN3.
-
-![OLED екран 5](docs/assets/oled_screen5.png)
 
 [Опис усіх режимів OLED та LED](docs/DISPLAY_MODES.md)
 
