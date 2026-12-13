@@ -1,5 +1,25 @@
 # Changelog
 
+## [1.2.2] — 2026-12-13
+
+### Додано
+- **Реалістичні скріншоти веб-інтерфейсу** у `docs/assets/` — дашборд, графіки, таймлайн реле, мобільна версія, конструктор правил, налаштування Telegram
+- **Реалістичні скріншоти OLED-дисплея** у `docs/assets/` — усі 6 екранів (основний, час роботи реле, історія температури, мережа, режим AP, енергія) та showcase з усіма екранами
+
+## [1.2.1] — 2026-12-13
+
+### Додано
+- **`tgUserIds`** — список користувачів Telegram-боту (замість одного `tgUserId`), підтримка кількох User ID через кому
+
+### Змінено
+- `DataModels.h` — `tgUserId[16]` замінено на `tgUserIds[64]`
+- `TelegramBotModule.cpp` — авторизація перевіряє `fromId` проти списку `tgUserIds`
+- `WebServerManager.cpp` — `tgUserIds` у settings GET/POST з маскою `***`
+- `config.example.json` — `tgUserIds` замість `tgUserId`
+- `data/index.html` — поле `setTgUserIds` з підсказкою через кому
+- `data/app.js` — `saveSettings`/`updateSettingsForm` оновлено для `tgUserIds`
+- `README.md` — візуальний огляд оновлено, `tgUserIds` у інтеграціях
+
 ## [1.2.0] — 2026-12-13
 
 ### Видалено

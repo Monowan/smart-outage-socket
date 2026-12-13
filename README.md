@@ -36,17 +36,41 @@
 
 | Дашборд | Графіки |
 |---------|---------|
-| ![Дашборд](docs/assets/ui_dashboard.png) | ![Графіки](docs/assets/ui_charts.png) |
+| ![Дашборд](docs/assets/ui_dashboard_2.png) | ![Графіки](docs/assets/ui_charts_2.png) |
 | **Таймлайн реле (24 години)** | **Мобільна версія** |
-| ![Таймлайн реле](docs/assets/ui_relay_timeline.png) | ![Мобільна](docs/assets/ui_mobile.png) |
+| ![Таймлайн реле](docs/assets/ui_relay_timeline.png) | ![Мобільна](docs/assets/ui_mobile_2.png) |
 | **Конструктор Реле і Правил** | **Налаштування Telegram** |
-| ![Правила](docs/assets/ui_rules.png) | ![Telegram](docs/assets/ui_telegram.png) |
+| ![Правила](docs/assets/ui_rules_2.png) | ![Telegram](docs/assets/ui_telegram.png) |
 
 [Усі екрани Web UI](docs/WEB_UI.md)
 
 ### Режими OLED-дисплея
 
-![Стани OLED](docs/assets/oled_states_showcase.png)
+![Стани OLED](docs/assets/oled_states_showcase_2.png)
+
+**Екран 0 — Основний:** час, стан реле, напруга, температура/вологість, перелік реле, цільова температура, причина стану.
+
+![OLED екран 0](docs/assets/oled_screen0.png)
+
+**Екран 1 — Час роботи реле за 24 год:** стовпчикові діаграми відсотку роботи кожного реле за добу.
+
+![OLED екран 1](docs/assets/oled_screen1.png)
+
+**Екран 2 — Історія температури:** sparkline графік температури з мінімальними та максимальними значеннями.
+
+![OLED екран 2](docs/assets/oled_screen2.png)
+
+**Екран 3 — Мережа:** IP-адреса, RSSI, стан MQTT та Telegram, поточна дата.
+
+![OLED екран 3](docs/assets/oled_screen3.png)
+
+**Екран 4 — Режим AP:** SSID, пароль, IP 192.168.4.1 для першого налаштування через Captive Portal.
+
+![OLED екран 4](docs/assets/oled_screen4.png)
+
+**Екран 5 — Енергія:** спожито кВт·год, вільна пам'ять, стани вхідів IN0–IN3.
+
+![OLED екран 5](docs/assets/oled_screen5.png)
 
 [Опис усіх режимів OLED та LED](docs/DISPLAY_MODES.md)
 
