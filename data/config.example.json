@@ -27,7 +27,7 @@
   "tgEnabled": false,
   "tgToken": "",
   "tgChatId": "",
-  "tgUserId": "",
+  "tgUserIds": "",
   "oledEnabled": true,
   "oledAddr": 60,
   "oledTimeoutSec": 60,

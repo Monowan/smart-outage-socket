@@ -276,11 +276,28 @@ void TelegramBotModule::handleUpdate(const char* updateJson, const AppConfig& cf
         int64_t fromId = msg["from"]["id"].as<int64_t>();
         int64_t chatId = msg["chat"]["id"].as<int64_t>();
 
-        // Авторизація — дозволяємо лише вказаному користувачу (tgUserId) та/або чату (tgChatId)
+        // Авторизація — дозволяємо лише вказаним користувачам (tgUserIds через кому) та/або чату (tgChatId)
         int64_t allowedChatId = atoll(cfg.tgChatId);
-        int64_t allowedUserId = atoll(cfg.tgUserId);
-        bool userAllowed = (allowedUserId != 0 && fromId == allowedUserId);
         bool chatAllowed = (allowedChatId != 0 && (fromId == allowedChatId || chatId == allowedChatId));
+
+        // Перевіряємо чи fromId у списку tgUserIds (розділені комами)
+        bool userAllowed = false;
+        if (cfg.tgUserIds[0] != '\0') {
+            char tmp[64];
+            strncpy(tmp, cfg.tgUserIds, sizeof(tmp) - 1);
+            tmp[sizeof(tmp) - 1] = '\0';
+            char* token = strtok(tmp, ",");
+            while (token != nullptr) {
+                while (*token == ' ') token++; // пропускаємо пробіли після коми
+                int64_t uid = atoll(token);
+                if (uid != 0 && fromId == uid) {
+                    userAllowed = true;
+                    break;
+                }
+                token = strtok(nullptr, ",");
+            }
+        }
+
         if (!userAllowed && !chatAllowed) {
             Serial.print(F("TG: unknown user "));
             Serial.println(fromId);

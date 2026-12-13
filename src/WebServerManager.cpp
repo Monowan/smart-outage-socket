@@ -405,7 +405,7 @@ void WebServerManager::sendJsonMasked(const AppConfig& cfg) {
         doc["tgEnabled"] = cfg.tgEnabled;
         doc["tgToken"] = "***";
         doc["tgChatId"] = cfg.tgChatId;
-        doc["tgUserId"] = cfg.tgUserId;
+        doc["tgUserIds"] = cfg.tgUserIds;
         doc["oledEnabled"] = cfg.oledEnabled;
         doc["oledAddr"] = cfg.oledAddr;
         doc["oledTimeoutSec"] = cfg.oledTimeoutSec;
@@ -550,8 +550,8 @@ void WebServerManager::handleSettingsPost() {
         if (doc.containsKey("tgChatId")) {
             strlcpy(newCfg.tgChatId, doc["tgChatId"] | "", sizeof(newCfg.tgChatId));
         }
-        if (doc.containsKey("tgUserId")) {
-            strlcpy(newCfg.tgUserId, doc["tgUserId"] | "", sizeof(newCfg.tgUserId));
+        if (doc.containsKey("tgUserIds")) {
+            strlcpy(newCfg.tgUserIds, doc["tgUserIds"] | "", sizeof(newCfg.tgUserIds));
         }
         if (doc.containsKey("oledEnabled")) {
             newCfg.oledEnabled = doc["oledEnabled"] | true;

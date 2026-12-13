@@ -9,7 +9,7 @@
 - `outageEnabled`, `outageToday`, `outageTomorrow`, `outageBoostActive`, `outageConflictDetected` — прибрано зі стану Web UI
 
 ### Додано
-- **Поле `tgUserId`** у `AppConfig` — фільтр вхідних повідомлень Telegram-бота за User ID (лише цей користувач може давати команди)
+- **Поле `tgUserIds`** у `AppConfig` — фільтр вхідних повідомлень Telegram-боту за списком User ID (розділені комами, лише ці користувачі можуть давати команди)
 - **Таймлайн реле на веб-дашборді** — `relayTimeline` з `/api/status` (48 піво годинавних комірок), `relayEvents` з `/api/history`, відлік до наступного перемикання
 - **Дії `on`/`off` для реле** у `handleRelaysPost()` на додачу до `toggle`/`auto`/`delete`/add-update
 - **Синхронізація `g_scheduleSlots`** після `handleSettingsPost` (`enabled`, `startMin`, `endMin`, `daysMask = 0x7F`, `mode = 0`, `targetTempC`) — розклад застосовується без перезавантаження

@@ -44,7 +44,7 @@ typedef struct {
     bool tgEnabled;
     char tgToken[64];
     char tgChatId[16];
-    char tgUserId[16];
+    char tgUserIds[64];
     bool oledEnabled;
     int  oledAddr;
     int  oledTimeoutSec;

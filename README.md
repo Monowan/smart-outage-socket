@@ -37,8 +37,10 @@
 | Дашборд | Графіки |
 |---------|---------|
 | ![Дашборд](docs/assets/ui_dashboard.png) | ![Графіки](docs/assets/ui_charts.png) |
-| **Конструктор Реле і Правил** | **Мобільна версія** |
-| ![Правила](docs/assets/ui_rules.png) | ![Мобільна](docs/assets/ui_mobile.png) |
+| **Таймлайн реле (24 години)** | **Мобільна версія** |
+| ![Таймлайн реле](docs/assets/ui_relay_timeline.png) | ![Мобільна](docs/assets/ui_mobile.png) |
+| **Конструктор Реле і Правил** | **Налаштування Telegram** |
+| ![Правила](docs/assets/ui_rules.png) | ![Telegram](docs/assets/ui_telegram.png) |
 
 [Усі екрани Web UI](docs/WEB_UI.md)
 
@@ -73,7 +75,7 @@
 
 ### Інтеграції
 - **MQTT** — Home Assistant Auto-Discovery (switch, climate, sensors, binary_sensors)
-- **Telegram** — команди /on /off /auto /relays /inputs /status /temp /timer /time /calibrate /reboot, фильтр за користувачем (tgUserId)
+- **Telegram** — команди /on /off /auto /relays /inputs /status /temp /timer /time /calibrate /reboot, фільтр за списком користувачів (tgUserIds — через кому)
 - **OLED** — 6 екранів станів
 - **Web UI** — дашборд, графіки, конструктор, розклад, налаштування
 

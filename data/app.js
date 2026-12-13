@@ -734,7 +734,7 @@ async function saveSettings() {
     tgEnabled: cfg['setTgEnabled'] || false,
     tgToken: cfg['setTgToken'] || '***',
     tgChatId: cfg['setTgChatId'] || '',
-    tgUserId: cfg['setTgUserId'] || '',
+    tgUserId: cfg['setTgUserIds'] || '',
     oledEnabled: cfg['setOledEnabled'] || false,
     oledAddr: parseInt(cfg['setOledAddr']) || 0x3C,
     oledTimeoutSec: parseInt(cfg['setOledTimeout']) || 60,
