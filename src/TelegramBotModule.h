@@ -69,7 +69,6 @@ private:    TlsScheduler* _tls = nullptr;
     // Формування відповідей
     void buildStatusCard(int64_t chatId, const RuntimeStatus& st,
                          const SensorReadings& sens, TlsScheduler& tls);
-    void buildOutagesText(int64_t chatId, const OutageData& outage, TlsScheduler& tls);
     void buildTimeInfo(int64_t chatId, const RuntimeStatus& st, TlsScheduler& tls);
 
     // Черга

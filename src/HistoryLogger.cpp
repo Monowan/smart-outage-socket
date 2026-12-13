@@ -1,6 +1,11 @@
 #include "HistoryLogger.h"
 
-HistoryLogger::HistoryLogger() {}
+HistoryLogger::HistoryLogger() {
+    memset(_relayEvents, 0, sizeof(_relayEvents));
+    memset(_trackedRelayIds, 0, sizeof(_trackedRelayIds));
+    memset(_trackedRelayStates, 0, sizeof(_trackedRelayStates));
+    memset(_trackedRelayValid, 0, sizeof(_trackedRelayValid));
+}
 
 void HistoryLogger::begin() {
     if (!_initialized) {
@@ -156,6 +161,55 @@ void HistoryLogger::streamCsv(Print& out) {
                  _buf[idx].voltX10 / 10.0f,
                  _buf[idx].relayPct);
         out.print(line);
+    }
+}
+
+void HistoryLogger::trackRelays(uint32_t nowEpoch, const std::vector<RelayChannel>& relays) {
+    for (const auto& relay : relays) {
+        if (!relay.enabled) continue;
+
+        int8_t tracked = -1;
+        for (uint8_t i = 0; i < MAX_TRACKED_RELAYS; i++) {
+            if (_trackedRelayValid[i] && _trackedRelayIds[i] == relay.id) {
+                tracked = (int8_t)i;
+                break;
+            }
+        }
+        if (tracked < 0) {
+            for (uint8_t i = 0; i < MAX_TRACKED_RELAYS; i++) {
+                if (!_trackedRelayValid[i]) {
+                    tracked = (int8_t)i;
+                    _trackedRelayValid[i] = true;
+                    _trackedRelayIds[i] = relay.id;
+                    _trackedRelayStates[i] = !relay.isOn; // примусовий перший запис
+                    break;
+                }
+            }
+        }
+        if (tracked < 0 || _trackedRelayStates[tracked] == relay.isOn) continue;
+
+        _trackedRelayStates[tracked] = relay.isOn;
+        RelayEvent& event = _relayEvents[_relayEventHead];
+        event.epoch = nowEpoch;
+        event.relayId = relay.id;
+        event.isOn = relay.isOn;
+        _relayEventHead = (_relayEventHead + 1) % RELAY_EVENT_CAPACITY;
+        if (_relayEventCount < RELAY_EVENT_CAPACITY) _relayEventCount++;
+    }
+}
+
+void HistoryLogger::streamRelayEvents(Print& out) const {
+    for (uint8_t i = 0; i < _relayEventCount; i++) {
+        uint8_t idx = (_relayEventHead + RELAY_EVENT_CAPACITY - _relayEventCount + i) % RELAY_EVENT_CAPACITY;
+        if (i > 0) out.print(',');
+        const RelayEvent& event = _relayEvents[idx];
+        out.print(F("{\"epoch\":"));
+        out.print(event.epoch);
+        out.print(F(",\"relayId\":"));
+        out.print(event.relayId);
+        out.print(F(",\"isOn\":"));
+        out.print(event.isOn ? 1 : 0);
+        out.print('}');
     }
 }
 

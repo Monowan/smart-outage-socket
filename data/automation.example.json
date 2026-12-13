@@ -10,7 +10,6 @@
       "useTimer": true,
       "useSchedule": true,
       "useOptimalStart": true,
-      "useOutageAdvisor": true,
       "useVoltProtect": true,
       "minSwitchSec": 30,
       "ratedPowerWatts": 1000
@@ -25,7 +24,6 @@
       "useTimer": true,
       "useSchedule": true,
       "useOptimalStart": false,
-      "useOutageAdvisor": false,
       "useVoltProtect": true,
       "minSwitchSec": 30,
       "ratedPowerWatts": 100

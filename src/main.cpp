@@ -9,13 +9,11 @@
 #include "MqttSmartHome.h"
 #include "TelegramBotModule.h"
 #include "TlsScheduler.h"
-#include "OutageMonitor.h"
 #include "ThermalCalibrator.h"
 #include "LogicModules.h"
-#include "OutageAdvisor.h"
+#include "RuleEngine.h"
 #include "RelayArbiter.h"
 #include "DataModels.h"
-#include "RuleEngine.h"
 #include <vector>
 
 // Глобальні екземпляри модулів
@@ -29,7 +27,6 @@ HistoryLogger history;
 WebServerManager web;
 OledDisplay oled;
 TlsScheduler tls;
-OutageMonitor outageMonitor;
 MqttSmartHome mqtt;
 TelegramBotModule telegram;
 
@@ -39,8 +36,8 @@ std::vector<InputChannel> g_inputs;
 std::vector<RelayRule> g_rules;
 
 // Тимчасова конфігурація таймеру та розкладу (не у AppContext, щоб не змінювати DataModels.h)
-static TimerConfig g_timerCfg;
-static ScheduleSlot g_scheduleSlots[8];
+TimerConfig g_timerCfg;
+ScheduleSlot g_scheduleSlots[8];
 
 // Статичні змінні стану між ітераціями loop()
 static uint32_t g_lastDecisionMs = 0;
@@ -49,12 +46,11 @@ static uint32_t g_onSecondsToday = 0;
 static uint32_t g_freeHeap = 0;
 static uint32_t g_minFreeHeap = UINT32_MAX;
 static bool g_lastRelayState = false;
-static bool g_lastOutageBoost = false;
 static bool g_lastVoltageAlert = false;
 
 void setup() {
     Serial.begin(115200);
-    Serial.println(F("\n[BOOT] Smart Outage Socket"));
+    Serial.println(F("\n[BOOT] Smart Socket"));
 
     // 1) Завантаження конфігурації та стану з LittleFS
     ConfigManager::begin(g_ctx);
@@ -105,7 +101,6 @@ void setup() {
     history.begin();
     net.begin(g_ctx.config);
     web.begin(g_ctx, sensors, readings, io, runtime, net, history);
-    outageMonitor.begin(tls, g_ctx.config);
     mqtt.begin(g_ctx.config, runtime, io);
     telegram.begin(g_ctx.config, tls);
 
@@ -168,6 +163,7 @@ void loop() {
     // 4) Раз на 1000 мс — логіка прийняття рішень
     // ─────────────────────────────────────────
     if (nowMs - g_lastDecisionMs >= 1000UL) {
+        uint32_t decisionElapsedSec = (nowMs - g_lastDecisionMs) / 1000UL;
         g_lastDecisionMs = nowMs;
 
         // Поточний час
@@ -221,34 +217,28 @@ void loop() {
         }
 
         // [3] Таймер
-        decisions[3] = TimerModule::tick(g_timerCfg, nowMs / 1000);
+        decisions[3] = TimerModule::tick(g_timerCfg, decisionElapsedSec);
 
-        // [4] OutageAdvisor
-        const OutageData& outage = outageMonitor.getData();
-        decisions[4] = OutageAdvisor::evaluate(g_ctx.config, outage, g_ctx.thermal,
-                                               g_scheduleSlots, wday, minuteOfDay,
-                                               readings.tempC, readings.dhtValid, runtime);
-
-        // [5] Розклад
+        // [4] Розклад
         ScheduleSlot activeSlot;
         int8_t slotIdx = -1;
         if (ScheduleModule::findActiveSlot(g_ctx.config.schedulesEnabled,
                                             g_scheduleSlots, wday, minuteOfDay,
                                             activeSlot, slotIdx)) {
             if (activeSlot.mode == 0) {
-                decisions[5].action = ACTION_REQUEST_ON;
-                decisions[5].priority = 30;
-                decisions[5].relayOn = true;
-                strncpy(decisions[5].reason, "SCHEDULE", sizeof(decisions[5].reason) - 1);
+                decisions[4].action = ACTION_REQUEST_ON;
+                decisions[4].priority = 30;
+                decisions[4].relayOn = true;
+                strncpy(decisions[4].reason, "SCHEDULE", sizeof(decisions[4].reason) - 1);
             } else if (activeSlot.mode == 1) {
                 // Передаємо цільову температуру розкладу в термостат
                 runtime.effectiveTargetTempC = activeSlot.targetTempC;
             }
         }
 
-        // [6] Термостат
-        decisions[6] = ThermostatModule::evaluate(
-            g_ctx.config.thermostatEnabled,
+        // [5] Термостат
+        decisions[5] = ThermostatModule::evaluate(
+            g_ctx.config.thermostatEnabled && g_ctx.config.dhtEnabled,
             readings.tempC, readings.dhtValid,
             runtime.effectiveTargetTempC,
             g_ctx.config.hysteresisC,
@@ -258,7 +248,7 @@ void loop() {
 
         // Арбітр реле
         char reasonBuf[16];
-        bool targetRelayOn = RelayArbiter::evaluate(decisions, 7, runtime.relayOn,
+        bool targetRelayOn = RelayArbiter::evaluate(decisions, 6, runtime.relayOn,
                                                     nowMs, g_lastSwitchMs,
                                                     (uint16_t)g_ctx.config.minSwitchSec,
                                                     false, reasonBuf, sizeof(reasonBuf));
@@ -274,13 +264,19 @@ void loop() {
             runtime.advisorNote[sizeof(runtime.advisorNote) - 1] = '\0';
         }
 
+        // Основне реле — це канал #0 у спільній моделі даних.
+        if (!g_relays.empty()) {
+            g_relays[0].isOn = runtime.relayOn;
+            g_relays[0].lastSwitchMs = g_lastSwitchMs;
+            strlcpy(g_relays[0].reason, runtime.advisorNote, sizeof(g_relays[0].reason));
+        }
+
         // 14B-2.3: Обробка динамічних реле
         RuleEvalContext ruleCtx;
         ruleCtx.tempC = readings.tempC;
         ruleCtx.humidity = readings.humidity;
         ruleCtx.dhtValid = readings.dhtValid;
         ruleCtx.voltageV = readings.voltageV;
-        ruleCtx.powerAvailableNow = !runtime.outageConflictDetected;
         ruleCtx.minuteOfDay = minuteOfDay;
         ruleCtx.inputs = g_inputs.data();
         ruleCtx.inputCount = g_inputs.size();
@@ -360,19 +356,13 @@ void loop() {
             g_onSecondsToday++;
         }
 
-        // Сповіщення Telegram про зміни тривог / світла
+        // Сповіщення Telegram про зміни тривог
         if (readings.voltageAlert != g_lastVoltageAlert) {
             g_lastVoltageAlert = readings.voltageAlert;
             if (readings.voltageAlert) {
                 char msg[96];
                 snprintf(msg, sizeof(msg), "⚠️ Тривога напруги: %.1f V", readings.voltageV);
                 telegram.queueMessage(msg, false);
-            }
-        }
-        if (runtime.outageBoostActive != g_lastOutageBoost) {
-            g_lastOutageBoost = runtime.outageBoostActive;
-            if (runtime.outageBoostActive) {
-                telegram.queueMessage("🔌 Блекаут — активовано буст опалення", false);
             }
         }
 
@@ -388,8 +378,8 @@ void loop() {
     // 5) Тік усіх модулів
     // ─────────────────────────────────────────
     history.tick(nowMs, runtime.currentEpoch, readings, runtime.relayOn);
-    outageMonitor.tick(nowMs, runtime.timeSynced);
-    oled.tick(nowMs, g_ctx.config, runtime, readings, history, outageMonitor.getData());
+    history.trackRelays(runtime.currentEpoch, g_relays);
+    oled.tick(nowMs, g_ctx.config, runtime, readings, history);
     mqtt.tick(nowMs, g_ctx.config, runtime, g_ctx.totalWh, readings, io);
     telegram.tick(nowMs, g_ctx.config, runtime, readings, io, tls, net);
     io.updateLed(nowMs, runtime, readings);

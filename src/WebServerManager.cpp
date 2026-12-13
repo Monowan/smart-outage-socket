@@ -45,8 +45,6 @@ void WebServerManager::begin(AppContext& ctx, SensorsManager& sens, SensorReadin
     _server->on("/api/calibrate/start", HTTP_POST, [this]() { handleCalibStart(); });
     _server->on("/api/calibrate/stop", HTTP_POST, [this]() { handleCalibStop(); });
     _server->on("/api/voltage/calibrate", HTTP_POST, [this]() { handleVoltageCalib(); });
-    _server->on("/api/outage/refresh", HTTP_POST, [this]() { handleOutageRefresh(); });
-    _server->on("/api/outage/manual", HTTP_POST, [this]() { handleOutageManual(); });
     _server->on("/api/export/csv", HTTP_GET, [this]() { handleExportCsv(); });
     _server->on("/api/backup", HTTP_GET, [this]() { handleBackup(); });
     _server->on("/api/restore", HTTP_POST, [this]() { handleRestore(); });
@@ -116,9 +114,66 @@ void WebServerManager::handleNotFound() {
 // ============================================================================
 // GET /api/status
 // ============================================================================
+extern TimerConfig g_timerCfg;
+extern ScheduleSlot g_scheduleSlots[8];
+
+static void calculateNextSwitch(const RelayChannel& relay, const AppConfig& cfg,
+                                uint32_t currentEpoch, uint32_t& nextEpoch,
+                                bool& nextOn) {
+    nextEpoch = 0;
+    nextOn = relay.isOn;
+    if (relay.id != 0 || currentEpoch < 1600000000UL) return;
+
+    auto consider = [&](uint32_t candidate, bool state) {
+        if (candidate > currentEpoch && (nextEpoch == 0 || candidate < nextEpoch)) {
+            nextEpoch = candidate;
+            nextOn = state;
+        }
+    };
+
+    if (relay.useTimer && g_timerCfg.enabled) {
+        if (g_timerCfg.isCountdown && g_timerCfg.remainingSec > 0) {
+            consider(currentEpoch + g_timerCfg.remainingSec, !g_timerCfg.targetOn);
+        } else if (g_timerCfg.cyclic) {
+            uint32_t phaseSec = (uint32_t)(g_timerCfg.currentPhaseOn
+                                ? g_timerCfg.onMin : g_timerCfg.offMin) * 60UL;
+            uint32_t remaining = (phaseSec > g_timerCfg.phaseElapsedSec)
+                               ? phaseSec - g_timerCfg.phaseElapsedSec : 0;
+            consider(currentEpoch + remaining, !g_timerCfg.currentPhaseOn);
+        }
+    }
+
+    if (!relay.useSchedule || !cfg.schedulesEnabled) return;
+    time_t now = (time_t)currentEpoch;
+    struct tm nowTm;
+    if (localtime_r(&now, &nowTm) == nullptr) return;
+    nowTm.tm_hour = 0;
+    nowTm.tm_min = 0;
+    nowTm.tm_sec = 0;
+    time_t midnight = mktime(&nowTm);
+
+    for (uint8_t day = 0; day < 8; day++) {
+        time_t dayStart = midnight + (time_t)day * 86400;
+        for (uint8_t i = 0; i < 8; i++) {
+            const ScheduleSlot& slot = g_scheduleSlots[i];
+            if (!slot.enabled || slot.startMin == slot.endMin) continue;
+            time_t start = dayStart + (time_t)slot.startMin * 60;
+            time_t end = dayStart + (time_t)slot.endMin * 60;
+            if (slot.endMin < slot.startMin) end += 86400;
+
+            struct tm startTm;
+            if (localtime_r(&start, &startTm) != nullptr &&
+                (slot.daysMask & (1 << startTm.tm_wday)) != 0) {
+                consider((uint32_t)start, true);
+            }
+            consider((uint32_t)end, false);
+        }
+    }
+}
+
 void WebServerManager::handleStatus() {
     {
-        DynamicJsonDocument doc(2048);
+        DynamicJsonDocument doc(4096);
 
         doc["tempC"] = _rd->tempC;
         doc["humidity"] = _rd->humidity;
@@ -128,9 +183,6 @@ void WebServerManager::handleStatus() {
         doc["relayOn"] = _rt->relayOn;
         doc["relayReason"] = _rt->advisorNote;
         doc["effectiveTargetTempC"] = _rt->effectiveTargetTempC;
-        doc["outageBoostActive"] = _rt->outageBoostActive;
-        doc["outageConflictDetected"] = _rt->outageConflictDetected;
-        doc["advisorNote"] = _rt->advisorNote;
         doc["calibPhase"] = (int)_rt->calibPhase;
         doc["calibElapsedMin"] = _rt->calibElapsedMin;
         doc["wifiConnected"] = _rt->wifiConnected;
@@ -148,20 +200,33 @@ void WebServerManager::handleStatus() {
         doc["manualOverrideOn"] = _rt->manualOverrideOn;
         doc["thermostatEnabled"] = _ctx->config.thermostatEnabled;
         doc["schedulesEnabled"] = _ctx->config.schedulesEnabled;
-        doc["outageEnabled"] = _ctx->config.outageEnabled;
+        doc["dhtEnabled"] = _ctx->config.dhtEnabled;
+        doc["timerEnabled"] = g_timerCfg.enabled;
+        doc["timerRemainingSec"] = g_timerCfg.isCountdown ? g_timerCfg.remainingSec : 0;
+        doc["timerCyclic"] = g_timerCfg.cyclic;
+        doc["timerPhaseOn"] = g_timerCfg.currentPhaseOn;
 
-        // Поточний стан відключення (комірка за зараз)
-        uint16_t nowMin = 0;
-        struct tm tm;
-        if (_net->getLocalTm(tm)) {
-            nowMin = (uint16_t)(tm.tm_hour * 60 + tm.tm_min);
+        // Relay timeline data for graphs
+        JsonArray relayTimeline = doc.createNestedArray("relayTimeline");
+        extern std::vector<RelayChannel> g_relays;
+        for (const auto& r : g_relays) {
+            if (!r.enabled) continue;
+            JsonObject rt = relayTimeline.createNestedObject();
+            rt["id"] = r.id;
+            rt["name"] = r.name;
+            rt["isOn"] = r.isOn;
+            rt["reason"] = r.reason;
+            rt["totalWh"] = r.totalWh;
+            rt["onSecondsToday"] = r.onSecondsToday;
+            rt["lastSwitchMs"] = r.lastSwitchMs;
+            rt["minSwitchSec"] = r.minSwitchSec;
+            rt["ratedPowerWatts"] = r.ratedPowerWatts;
+            uint32_t nextEpoch = 0;
+            bool nextOn = r.isOn;
+            calculateNextSwitch(r, _ctx->config, _rt->currentEpoch, nextEpoch, nextOn);
+            rt["nextSwitchEpoch"] = nextEpoch;
+            rt["nextSwitchOn"] = nextOn;
         }
-        int8_t cell = PWR_UNKNOWN;
-        if (_hist->count() > 0) {
-            // Из OutageData через NetworkManager — тут лише позначка
-            cell = (_rt->outageConflictDetected) ? PWR_OFF : PWR_ON;
-        }
-        doc["outageCurrentState"] = (int)cell;
 
         String response;
         serializeJson(doc, response);
@@ -183,31 +248,24 @@ void WebServerManager::handleHistory() {
     WiFiClient client = _server->client();
     _hist->streamJson(client);
 
-    // Точки калібрування
+    // Точки калібрування — валідний JSON масив [elapsedMin,tempC]
     _server->sendContent(",\"calibPoints\":[");
     const ThermalModel& tm = _ctx->thermal;
     for (uint8_t i = 0; i < tm.pointCount; i++) {
         if (i > 0) _server->sendContent(",");
         char buf[64];
-        snprintf(buf, sizeof(buf), "{%lu,%.2f}",
+        snprintf(buf, sizeof(buf), "[%lu,%.2f]",
                  (unsigned long)tm.points[i].elapsedMin, tm.points[i].tempC);
         _server->sendContent(buf);
     }
     _server->sendContent("]");
 
-    // Сьогодні / Завтра відключення
-    // Якщо NetworkManager має доступ до OutageData — braк. Заглушка з RuntimeStatus.
-    _server->sendContent(",\"outageToday\":[");
-    for (int i = 0; i < 48; i++) {
-        if (i > 0) _server->sendContent(",");
-        _server->sendContent(_rt->outageConflictDetected ? "1" : "0");
-    }
-    _server->sendContent("],\"outageTomorrow\":[");
-    for (int i = 0; i < 48; i++) {
-        if (i > 0) _server->sendContent(",");
-        _server->sendContent("0");
-    }
-    _server->sendContent("]}");
+    // Relay history (on/off events)
+    _server->sendContent(",\"relayEvents\":[");
+    _hist->streamRelayEvents(client);
+    _server->sendContent("]");
+
+    _server->sendContent("}");
 }
 
 // ============================================================================
@@ -266,18 +324,38 @@ void WebServerManager::handleTimerPost() {
 
         const char* mode = doc["mode"] | "";
         if (strcmp(mode, "stop") == 0) {
-            // Стоп таймера — тут можна скинути TimerConfig, якщо він доступний
+            g_timerCfg.enabled = false;
+            g_timerCfg.remainingSec = 0;
+            g_timerCfg.phaseElapsedSec = 0;
             _server->send(200, "application/json", "{\"ok\":true}");
             return;
         }
 
         if (strcmp(mode, "countdown") == 0) {
             uint32_t remaining = doc["remainingSec"] | 0;
-            bool targetOn = doc["targetOn"] | false;
+            if (remaining == 0 || remaining > 604800UL) {
+                sendError(400, "{\"error\":\"remainingSec must be 1..604800\"}");
+                return;
+            }
+            memset(&g_timerCfg, 0, sizeof(g_timerCfg));
+            g_timerCfg.enabled = true;
+            g_timerCfg.isCountdown = true;
+            g_timerCfg.remainingSec = remaining;
+            g_timerCfg.targetOn = doc["targetOn"] | true;
             _server->send(200, "application/json", "{\"ok\":true,\"mode\":\"countdown\"}");
         } else if (strcmp(mode, "cyclic") == 0) {
             uint16_t onMin = doc["onMin"] | 0;
             uint16_t offMin = doc["offMin"] | 0;
+            if (onMin == 0 || offMin == 0) {
+                sendError(400, "{\"error\":\"onMin and offMin must be positive\"}");
+                return;
+            }
+            memset(&g_timerCfg, 0, sizeof(g_timerCfg));
+            g_timerCfg.enabled = true;
+            g_timerCfg.cyclic = true;
+            g_timerCfg.onMin = onMin;
+            g_timerCfg.offMin = offMin;
+            g_timerCfg.currentPhaseOn = doc["startOn"] | true;
             _server->send(200, "application/json", "{\"ok\":true,\"mode\":\"cyclic\"}");
         } else {
             sendError(400, "{\"error\":\"bad mode\"}");
@@ -296,6 +374,8 @@ void WebServerManager::sendJsonMasked(const AppConfig& cfg) {
     {
         DynamicJsonDocument doc(3584);
         doc["apPass"] = "***";
+        doc["wifiSsid"] = cfg.wifiSsid;
+        doc["wifiPass"] = "***";
         doc["deviceName"] = cfg.deviceName;
         doc["tzString"] = cfg.tzString;
         doc["ntpServer1"] = cfg.ntpServer1;
@@ -307,24 +387,25 @@ void WebServerManager::sendJsonMasked(const AppConfig& cfg) {
         doc["ratedPowerWatts"] = cfg.ratedPowerWatts;
         doc["maxSafeTempC"] = cfg.maxSafeTempC;
         doc["dhtType"] = cfg.dhtType;
+        doc["dhtEnabled"] = cfg.dhtEnabled;
+        doc["tempOffsetC"] = cfg.tempOffsetC;
+        doc["humOffset"] = cfg.humOffset;
         doc["voltCalibFactor"] = cfg.voltCalibFactor;
         doc["voltMinV"] = cfg.voltMinV;
         doc["voltMaxV"] = cfg.voltMaxV;
         doc["voltProtectEnabled"] = cfg.voltProtectEnabled;
         doc["targetTempC"] = cfg.targetTempC;
         doc["hysteresisC"] = cfg.hysteresisC;
-        doc["safetyMarginPct"] = cfg.safetyMarginPct;
-        doc["boostDeltaC"] = cfg.boostDeltaC;
-        doc["outageProvider"] = cfg.outageProvider;
-        doc["outageRegion"] = cfg.outageRegion;
-        doc["outageDso"] = cfg.outageDso;
-        doc["outageQueue"] = cfg.outageQueue;
-        doc["outageCustomUrl"] = cfg.outageCustomUrl;
-        doc["outageScenario"] = cfg.outageScenario;
         doc["thermostatEnabled"] = cfg.thermostatEnabled;
         doc["schedulesEnabled"] = cfg.schedulesEnabled;
+        doc["mqttEnabled"] = cfg.mqttEnabled;
+        doc["mqttServer"] = cfg.mqttServer;
         doc["mqttPort"] = cfg.mqttPort;
         doc["mqttPrefix"] = cfg.mqttPrefix;
+        doc["tgEnabled"] = cfg.tgEnabled;
+        doc["tgToken"] = "***";
+        doc["tgChatId"] = cfg.tgChatId;
+        doc["tgUserId"] = cfg.tgUserId;
         doc["oledEnabled"] = cfg.oledEnabled;
         doc["oledAddr"] = cfg.oledAddr;
         doc["oledTimeoutSec"] = cfg.oledTimeoutSec;
@@ -370,6 +451,15 @@ void WebServerManager::handleSettingsPost() {
                 strlcpy(newCfg.apPass, v, sizeof(newCfg.apPass));
             }
         }
+        if (doc.containsKey("wifiSsid")) {
+            strlcpy(newCfg.wifiSsid, doc["wifiSsid"] | "", sizeof(newCfg.wifiSsid));
+        }
+        if (doc.containsKey("wifiPass")) {
+            const char* v = doc["wifiPass"] | "";
+            if (strlen(v) > 0 && strcmp(v, "***") != 0) {
+                strlcpy(newCfg.wifiPass, v, sizeof(newCfg.wifiPass));
+            }
+        }
         if (doc.containsKey("deviceName")) {
             strlcpy(newCfg.deviceName, doc["deviceName"] | "", sizeof(newCfg.deviceName));
         }
@@ -403,6 +493,12 @@ void WebServerManager::handleSettingsPost() {
         if (doc.containsKey("dhtType")) {
             newCfg.dhtType = doc["dhtType"] | 11;
         }
+        if (doc.containsKey("tempOffsetC")) {
+            newCfg.tempOffsetC = doc["tempOffsetC"] | 0.0f;
+        }
+        if (doc.containsKey("humOffset")) {
+            newCfg.humOffset = doc["humOffset"] | 0.0f;
+        }
         if (doc.containsKey("voltCalibFactor")) {
             newCfg.voltCalibFactor = doc["voltCalibFactor"] | 118.0f;
         }
@@ -424,38 +520,38 @@ void WebServerManager::handleSettingsPost() {
         if (doc.containsKey("safetyMarginPct")) {
             newCfg.safetyMarginPct = doc["safetyMarginPct"] | 15;
         }
-        if (doc.containsKey("boostDeltaC")) {
-            newCfg.boostDeltaC = doc["boostDeltaC"] | 2.0f;
-        }
-        if (doc.containsKey("outageProvider")) {
-            newCfg.outageProvider = doc["outageProvider"] | 1;
-        }
-        if (doc.containsKey("outageRegion")) {
-            strlcpy(newCfg.outageRegion, doc["outageRegion"] | "", sizeof(newCfg.outageRegion));
-        }
-        if (doc.containsKey("outageDso")) {
-            strlcpy(newCfg.outageDso, doc["outageDso"] | "", sizeof(newCfg.outageDso));
-        }
-        if (doc.containsKey("outageQueue")) {
-            strlcpy(newCfg.outageQueue, doc["outageQueue"] | "", sizeof(newCfg.outageQueue));
-        }
-        if (doc.containsKey("outageCustomUrl")) {
-            strlcpy(newCfg.outageCustomUrl, doc["outageCustomUrl"] | "", sizeof(newCfg.outageCustomUrl));
-        }
-        if (doc.containsKey("outageScenario")) {
-            newCfg.outageScenario = doc["outageScenario"] | 0;
-        }
         if (doc.containsKey("thermostatEnabled")) {
             newCfg.thermostatEnabled = doc["thermostatEnabled"] | false;
         }
         if (doc.containsKey("schedulesEnabled")) {
             newCfg.schedulesEnabled = doc["schedulesEnabled"] | false;
         }
+        if (doc.containsKey("mqttEnabled")) {
+            newCfg.mqttEnabled = doc["mqttEnabled"] | false;
+        }
+        if (doc.containsKey("mqttServer")) {
+            strlcpy(newCfg.mqttServer, doc["mqttServer"] | "", sizeof(newCfg.mqttServer));
+        }
         if (doc.containsKey("mqttPort")) {
             newCfg.mqttPort = doc["mqttPort"] | 1883;
         }
         if (doc.containsKey("mqttPrefix")) {
             strlcpy(newCfg.mqttPrefix, doc["mqttPrefix"] | "", sizeof(newCfg.mqttPrefix));
+        }
+        if (doc.containsKey("tgEnabled")) {
+            newCfg.tgEnabled = doc["tgEnabled"] | false;
+        }
+        if (doc.containsKey("tgToken")) {
+            const char* v = doc["tgToken"] | "";
+            if (strlen(v) > 0 && strcmp(v, "***") != 0) {
+                strlcpy(newCfg.tgToken, v, sizeof(newCfg.tgToken));
+            }
+        }
+        if (doc.containsKey("tgChatId")) {
+            strlcpy(newCfg.tgChatId, doc["tgChatId"] | "", sizeof(newCfg.tgChatId));
+        }
+        if (doc.containsKey("tgUserId")) {
+            strlcpy(newCfg.tgUserId, doc["tgUserId"] | "", sizeof(newCfg.tgUserId));
         }
         if (doc.containsKey("oledEnabled")) {
             newCfg.oledEnabled = doc["oledEnabled"] | true;
@@ -485,15 +581,41 @@ void WebServerManager::handleSettingsPost() {
     bool tzChanged = (strcmp(newCfg.tzString, _ctx->config.tzString) != 0) ||
                      (strcmp(newCfg.ntpServer1, _ctx->config.ntpServer1) != 0) ||
                      (newCfg.ntpSyncIntervalMin != _ctx->config.ntpSyncIntervalMin);
+    bool restartRequired =
+        strcmp(newCfg.wifiSsid, _ctx->config.wifiSsid) != 0 ||
+        strcmp(newCfg.wifiPass, _ctx->config.wifiPass) != 0 ||
+        strcmp(newCfg.mqttServer, _ctx->config.mqttServer) != 0 ||
+        strcmp(newCfg.mqttPrefix, _ctx->config.mqttPrefix) != 0 ||
+        strcmp(newCfg.tgToken, _ctx->config.tgToken) != 0 ||
+        strcmp(newCfg.tgChatId, _ctx->config.tgChatId) != 0 ||
+        newCfg.mqttEnabled != _ctx->config.mqttEnabled ||
+        newCfg.mqttPort != _ctx->config.mqttPort ||
+        newCfg.tgEnabled != _ctx->config.tgEnabled ||
+        newCfg.dhtEnabled != _ctx->config.dhtEnabled ||
+        newCfg.dhtType != _ctx->config.dhtType;
 
     _ctx->config = newCfg;
     ConfigManager::saveConfig(_ctx->config);
+
+    // Синхронізувати g_scheduleSlots із новим розкладом
+    extern ScheduleSlot g_scheduleSlots[8];
+    for (int i = 0; i < 8; i++) {
+        g_scheduleSlots[i].enabled = _ctx->config.schedulesEnabled;
+        g_scheduleSlots[i].startMin = _ctx->config.schedules[i].startMin;
+        g_scheduleSlots[i].endMin = _ctx->config.schedules[i].endMin;
+        g_scheduleSlots[i].daysMask = 0x7F; // все дні
+        g_scheduleSlots[i].mode = 0;        // timer/switch
+        g_scheduleSlots[i].targetTempC = _ctx->config.targetTempC;
+    }
 
     if (tzChanged) {
         NetworkManager::applyTimezoneAndNtp(_ctx->config);
     }
 
-    _server->send(200, "application/json", "{\"ok\":true}");
+    char response[64];
+    snprintf(response, sizeof(response), "{\"ok\":true,\"restartRequired\":%s}",
+             restartRequired ? "true" : "false");
+    _server->send(200, "application/json", response);
 }
 
 // ============================================================================
@@ -575,38 +697,6 @@ void WebServerManager::handleVoltageCalib() {
     }
 }
 
-// ============================================================================
-// POST /api/outage/refresh
-// ============================================================================
-void WebServerManager::handleOutageRefresh() {
-    // Примусове оновлення через OutageMonitor — але у нас немає direkten доступу.
-    // Sztuce: просто позначити потребу оновлення (заглушка).
-    _server->send(200, "application/json", "{\"ok\":true,\"refreshRequested\":true}");
-}
-
-// ============================================================================
-// POST /api/outage/manual
-// ============================================================================
-void WebServerManager::handleOutageManual() {
-    char body[512];
-    if (!readBody(body, sizeof(body))) {
-        sendError(400, "{\"error\":\"no body\"}");
-        return;
-    }
-
-    {
-        DynamicJsonDocument doc(1024);
-        DeserializationError err = deserializeJson(doc, body);
-        if (err) {
-            sendError(400, "{\"error\":\"invalid json\"}");
-            return;
-        }
-
-        // Зберегти manual слоти у RuntimeStatus або OutageData
-        // Заглушка — приймаємо дані
-        _server->send(200, "application/json", "{\"ok\":true,\"manualSlotsSet\":true}");
-    }
-}
 
 // ============================================================================
 // GET /api/export/csv
@@ -755,7 +845,6 @@ void WebServerManager::handleAutomation() {
         obj["useTimer"] = r.useTimer;
         obj["useSchedule"] = r.useSchedule;
         obj["useOptimalStart"] = r.useOptimalStart;
-        obj["useOutageAdvisor"] = r.useOutageAdvisor;
         obj["useVoltProtect"] = r.useVoltProtect;
     }
 
@@ -820,6 +909,22 @@ void WebServerManager::handleRelaysPost() {
                 break;
             }
         }
+    } else if (strcmp(action, "on") == 0) {
+        for (auto& r : g_relays) {
+            if (r.id == id) {
+                r.manualOverrideActive = true;
+                r.manualOverrideOn = true;
+                break;
+            }
+        }
+    } else if (strcmp(action, "off") == 0) {
+        for (auto& r : g_relays) {
+            if (r.id == id) {
+                r.manualOverrideActive = true;
+                r.manualOverrideOn = false;
+                break;
+            }
+        }
     } else if (strcmp(action, "toggle") == 0) {
         for (auto& r : g_relays) {
             if (r.id == id) {
@@ -850,7 +955,6 @@ void WebServerManager::handleRelaysPost() {
                 if (doc.containsKey("useTimer")) r.useTimer = doc["useTimer"];
                 if (doc.containsKey("useSchedule")) r.useSchedule = doc["useSchedule"];
                 if (doc.containsKey("useOptimalStart")) r.useOptimalStart = doc["useOptimalStart"];
-                if (doc.containsKey("useOutageAdvisor")) r.useOutageAdvisor = doc["useOutageAdvisor"];
                 if (doc.containsKey("useVoltProtect")) r.useVoltProtect = doc["useVoltProtect"];
                 break;
             }
@@ -867,8 +971,13 @@ void WebServerManager::handleRelaysPost() {
             r.gpioPin = doc["gpioPin"] | -1;
             r.activeLow = doc["activeLow"] | false;
             r.enabled = doc["enabled"] | true;
-            r.ratedPowerWatts = doc["ratedPowerWatts"] | 1000;
+            r.useThermostat = doc["useThermostat"] | true;
+            r.useTimer = doc["useTimer"] | true;
+            r.useSchedule = doc["useSchedule"] | true;
+            r.useOptimalStart = doc["useOptimalStart"] | true;
+            r.useVoltProtect = doc["useVoltProtect"] | true;
             r.minSwitchSec = 30;
+            r.ratedPowerWatts = doc["ratedPowerWatts"] | 1000;
             g_relays.push_back(r);
         }
     }

@@ -8,17 +8,6 @@
 
 #define DEFAULT_OLED_ADDR 0x3C
 
-typedef enum {
-    SCENARIO_EARLIER_AND_BOOST = 0,
-    SCENARIO_BOOST_ONLY = 1,
-    SCENARIO_EARLIER_ONLY = 2,
-    SCENARIO_MANUAL = 3,
-    SCENARIO_START_EARLIER = 4,
-    SCENARIO_OVERHEAT_BOOST = 5,
-    SCENARIO_SKIP_USELESS = 6,
-    SCENARIO_NOTIFY_ONLY = 7
-} OutageScenario;
-
 typedef struct {
     int startMin;   // 0..1439
     int endMin;     // 0..1439
@@ -48,28 +37,21 @@ typedef struct {
     float targetTempC;
     float hysteresisC;
     int  safetyMarginPct;
-    float boostDeltaC;
-    int  outageProvider;
-    char outageRegion[3];
-    char outageDso[4];
-    char outageQueue[4];
-    char outageCustomUrl[1];
-    char mqttPrefix[1];
+    char mqttPrefix[32];
     bool mqttEnabled;
     char mqttServer[32];
+    int  mqttPort;
     bool tgEnabled;
     char tgToken[64];
     char tgChatId[16];
+    char tgUserId[16];
     bool oledEnabled;
     int  oledAddr;
     int  oledTimeoutSec;
     bool oledAutoRotate;
     bool dhtEnabled;
-    bool outageEnabled;
-    int  outageScenario;
     bool thermostatEnabled;
     bool schedulesEnabled;
-    int  mqttPort;
     ScheduleEntry schedules[8];
 } AppConfig;
 
@@ -112,21 +94,6 @@ typedef struct {
 } ModuleDecision;
 
 typedef enum {
-    PWR_ON = 0,
-    PWR_OFF = 1,
-    PWR_POSSIBLE = 2,
-    PWR_UNKNOWN = 3
-} OutagePowerState;
-
-typedef struct {
-    bool validToday;
-    bool validTomorrow;
-    int8_t today[48];    // півгодинні комірки сьогодні (0..47)
-    int8_t tomorrow[48]; // півгодинні комірки завтра (0..47)
-    char lastError[8];
-} OutageData;
-
-typedef enum {
     CALIB_IDLE = 0,
     CALIB_HEATING = 1,
     CALIB_COOLING = 2,
@@ -147,8 +114,6 @@ typedef struct {
     uint32_t lastNtpSyncEpoch;
     bool manualOverrideActive;
     bool manualOverrideOn;
-    bool outageBoostActive;
-    bool outageConflictDetected;
     float effectiveTargetTempC;
     char advisorNote[32];
 } RuntimeStatus;
@@ -181,7 +146,6 @@ struct RelayChannel {
     bool useTimer;
     bool useSchedule;
     bool useOptimalStart;
-    bool useOutageAdvisor;
     bool useVoltProtect;
     uint16_t minSwitchSec;
     uint16_t ratedPowerWatts;
@@ -223,8 +187,7 @@ enum RuleSourceType : uint8_t {
     SRC_VOLTAGE_V = 2,
     SRC_INPUT_VAL = 3,
     SRC_RELAY_STATE = 4,
-    SRC_OUTAGE_POWER = 5,
-    SRC_LOCAL_MINUTE = 6
+    SRC_LOCAL_MINUTE = 5
 };
 
 enum RuleOp : uint8_t {

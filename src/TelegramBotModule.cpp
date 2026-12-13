@@ -276,9 +276,12 @@ void TelegramBotModule::handleUpdate(const char* updateJson, const AppConfig& cf
         int64_t fromId = msg["from"]["id"].as<int64_t>();
         int64_t chatId = msg["chat"]["id"].as<int64_t>();
 
-        // Авторизація
+        // Авторизація — дозволяємо лише вказаному користувачу (tgUserId) та/або чату (tgChatId)
         int64_t allowedChatId = atoll(cfg.tgChatId);
-        if (fromId != allowedChatId && chatId != allowedChatId) {
+        int64_t allowedUserId = atoll(cfg.tgUserId);
+        bool userAllowed = (allowedUserId != 0 && fromId == allowedUserId);
+        bool chatAllowed = (allowedChatId != 0 && (fromId == allowedChatId || chatId == allowedChatId));
+        if (!userAllowed && !chatAllowed) {
             Serial.print(F("TG: unknown user "));
             Serial.println(fromId);
             return;
@@ -345,7 +348,6 @@ void TelegramBotModule::handleCommand(const char* cmd, const char* args,
                  "/inputs — список входів\n"
                  "/temp &lt;22.5&gt; — цільова температура\n"
                  "/timer &lt;хв&gt; — таймер (0 — вимкнути)\n"
-                 "/outages — графік відключень\n"
                  "/time — час і NTP\n"
                  "/sync_time — синхронізувати час\n"
                  "/calibrate — автокалібрування\n"
@@ -441,12 +443,6 @@ void TelegramBotModule::handleCommand(const char* cmd, const char* args,
         }
         sendMessage(chatId, reply, false, tls);
     }
-    else if (strcmp(cmd, "/outages") == 0) {
-        // Потрібен OutageData — передається через buildOutagesText
-        // Для заміни використаємо порожні дані
-        OutageData emptyOutage{};
-        buildOutagesText(chatId, emptyOutage, tls);
-    }
     else if (strcmp(cmd, "/time") == 0) {
         buildTimeInfo(chatId, st, tls);
     }
@@ -501,11 +497,6 @@ void TelegramBotModule::handleCommand(const char* cmd, const char* args,
         answerCallbackQuery(nullptr, tls);
         sendMessage(chatId, reply, false, tls);
     }
-    else if (strcmp(cmd, "cmd_outages") == 0) {
-        OutageData emptyOutage{};
-        buildOutagesText(chatId, emptyOutage, tls);
-        answerCallbackQuery(nullptr, tls);
-    }
     else if (strcmp(cmd, "cmd_time") == 0) {
         buildTimeInfo(chatId, st, tls);
         answerCallbackQuery(nullptr, tls);
@@ -551,13 +542,10 @@ bool TelegramBotModule::sendMessage(int64_t chatId, const char* text,
             row2b.add("🌡 -1°C");
             row2b.add("cmd_temp_down");
 
-            // Рядок 3: Графік / Час
+            // Рядок 3: Час
             JsonArray row3 = rows.createNestedArray();
-            row3.add("🔌 Графік");
-            row3.add("cmd_outages");
-            JsonArray row3b = rows.createNestedArray();
-            row3b.add("🔄 Час");
-            row3b.add("cmd_time");
+            row3.add("🔄 Час");
+            row3.add("cmd_time");
         }
 
         char jsonBody[512];
@@ -628,43 +616,11 @@ void TelegramBotModule::buildStatusCard(int64_t chatId, const RuntimeStatus& st,
     }
 
     char tail[64];
-    snprintf(tail, sizeof(tail), "Енергія: %.2f кВт·год\nСвітло: %s",
-             st.outageBoostActive ? "БЛЕКАУТ" : "НОРМА");
+    extern AppContext g_ctx;
+    snprintf(tail, sizeof(tail), "Енергія: %.2f кВт·год", g_ctx.totalWh / 1000.0);
     strlcat(text, tail, sizeof(text));
 
     sendMessage(chatId, text, true, tls);
-}
-
-void TelegramBotModule::buildOutagesText(int64_t chatId, const OutageData& outage,
-                                          TlsScheduler& tls)
-{
-    char text[256];
-    text[0] = '\0';
-
-    if (!outage.validToday && !outage.validTomorrow) {
-        snprintf(text, sizeof(text), "🔌 Графік відключень відсутній");
-        sendMessage(chatId, text, false, tls);
-        return;
-    }
-
-    const int8_t* cells = outage.validToday ? outage.today : outage.tomorrow;
-    snprintf(text, sizeof(text), "🔌 Графік світла (сьогодні):\n");
-
-    int offset = strlen(text);
-    for (int i = 0; i < 48 && offset < (int)sizeof(text) - 4; i++) {
-        if (cells[i] == PWR_OFF) {
-            text[offset++] = '🟥';
-        } else if (cells[i] == PWR_POSSIBLE) {
-            text[offset++] = '🟨';
-        } else {
-            text[offset++] = '🟩';
-        }
-        if ((i + 1) % 12 == 0 && offset < (int)sizeof(text) - 2) {
-            text[offset++] = '\n';
-        }
-    }
-    text[offset] = '\0';
-    sendMessage(chatId, text, false, tls);
 }
 
 void TelegramBotModule::buildTimeInfo(int64_t chatId, const RuntimeStatus& st,

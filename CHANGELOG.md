@@ -1,5 +1,33 @@
 # Changelog
 
+## [1.2.0] — 2026-12-13
+
+### Видалено
+- **OutageAdvisor та OutageMonitor** — повністю вилучено з бекенду, OLED та Web UI (файли `src/OutageMonitor.*`, `lib/SmartCore/OutageAdvisor.*`, endpoint `/api/outage/refresh`, `/api/outage/manual`)
+- `boostDeltaC` — вилучено з `DataModels.h`, `ConfigManager.cpp`, `WebServerManager.cpp`, прикладів і UI
+- `useOutageAdvisor` — прибрано з `data/automation.example.json` та `data/config.example.json`
+- `outageEnabled`, `outageToday`, `outageTomorrow`, `outageBoostActive`, `outageConflictDetected` — прибрано зі стану Web UI
+
+### Додано
+- **Поле `tgUserId`** у `AppConfig` — фільтр вхідних повідомлень Telegram-бота за User ID (лише цей користувач може давати команди)
+- **Таймлайн реле на веб-дашборді** — `relayTimeline` з `/api/status` (48 піво годинавних комірок), `relayEvents` з `/api/history`, відлік до наступного перемикання
+- **Дії `on`/`off` для реле** у `handleRelaysPost()` на додачу до `toggle`/`auto`/`delete`/add-update
+- **Синхронізація `g_scheduleSlots`** після `handleSettingsPost` (`enabled`, `startMin`, `endMin`, `daysMask = 0x7F`, `mode = 0`, `targetTempC`) — розклад застосовується без перезавантаження
+
+### Змінено
+- `data/app.js` — повне переписування без outage-API, із таймлайнами реле, відліками, динамічними реле/входами/правилами, графіками на canvas, калібруванням, розкладом, формою налаштувань (MQTT, Telegram, DHT/термостат), backup/restore/CSV/reboot
+- `data/index.html` — додано поле `tgUserId` у панелі Telegram API
+- `data/style.css` — мобільна адаптація (горизонтальний скрол навігації, 2-колонкові картки, touch-кнопки, без auto-zoom на iOS)
+- `WebServerManager.cpp` — `calibPoints` у `/api/history` — валідний JSON-масив `[elapsedMin,tempC]`; секрети `"***"` не перезаписуються під час POST; `restartRequired` при зміні Wi-Fi/MQTT/Telegram/DHT
+- `OledDisplay.cpp/.h` — 6 сторінок без outage, англійські підписи, `DHT OFF`/`DHT ERR` коли DHT відключений
+
+### Виправлено
+- `src/main.cpp` — додано `#include "RuleEngine.h"` для `RuleEvalContext` і `evaluateRule` ( build помилка всіх 5 env)
+
+### Тести та збірка
+- `pio test -e native` — 46/46 тестів PASSED
+- Збірка всіх 5 апаратних env — SUCCESS (d1_mini, nodemcuv2, generic_esp8266, esp32dev, esp32-c3-devkitc-02)
+
 ## [1.1.0] — 2026-12-12
 
 ### Додано

@@ -24,8 +24,6 @@ float getSourceValue(RuleSourceType type, uint8_t index, const RuleEvalContext& 
             }
             valid = false;
             return 0.0f;
-        case SRC_OUTAGE_POWER:
-            return ctx.powerAvailableNow ? 1.0f : 0.0f;
         case SRC_LOCAL_MINUTE:
             return (float)ctx.minuteOfDay;
         default:

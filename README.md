@@ -1,6 +1,6 @@
 # Smart Outage Socket
 
-Розумна Wi-Fi розетка / міні-ПЛК на **ESP8266 (Wemos D1 Mini, NodeMCU v2/v3, ESP-12E)** та **ESP32 (ESP32-WROOM-32 DevKit V1, ESP32-C3 DevKitC-02)** з контролем напруги, автокалібруванням нагріву, моніторингом відключень світла, мультиреле, OLED, Web UI та Telegram.
+Розумна Wi-Fi розетка / міні-ПЛК на **ESP8266 (Wemos D1 Mini, NodeMCU v2/v3, ESP-12E)** та **ESP32 (ESP32-WROOM-32 DevKit V1, ESP32-C3 DevKitC-02)** з контролем напруги, автокалібруванням нагріву, мультиреле, OLED, Web UI та Telegram.
 
 ![CI](https://github.com/Monowan/smart-outage-socket/actions/workflows/ci.yml/badge.svg)
 ![Release](https://img.shields.io/github/v/release/Monowan/smart-outage-socket)
@@ -66,21 +66,14 @@
 - Розрахунок lagMinutes
 - Автоматичний оптимальний старт
 
-### Моніторинг відключень + 8 сценаріїв
-- Yasno API / GitHub outage-data-ua / Custom JSON
-- Сценарії: раніше+перегрів, лише перегрів, пропуск марних, повідомлення
+### Мінімальне наявне управління
 
-### Періодичний NTP + Часові пояси
-- POSIX TZ рядки (EET-2EEST для України)
-- Періодична синхронізація
-
-### Захист напруги й DHT11
-- VoltProtect — вимкнення при виході за межі
-- DHT11/22 — температура, вологість, dhtEnabled toggle
+- **VoltProtect** — вимкнення при виході напруги за межі
+- **DHT11/22** — температура, вологість, dhtEnabled toggle
 
 ### Інтеграції
 - **MQTT** — Home Assistant Auto-Discovery (switch, climate, sensors, binary_sensors)
-- **Telegram** — команди /on /off /auto /relays /inputs /status /temp /timer /outages /time /calibrate /reboot
+- **Telegram** — команди /on /off /auto /relays /inputs /status /temp /timer /time /calibrate /reboot, фильтр за користувачем (tgUserId)
 - **OLED** — 6 екранів станів
 - **Web UI** — дашборд, графіки, конструктор, розклад, налаштування
 
@@ -94,7 +87,6 @@ flowchart TD
         BTN[("Кнопка")]
         INPUTS[("InputChannel")]
         NTP[("NTP")]
-        OUTAGE[("Outage API")]
         WEB[("Web UI")]
         MQTT[("MQTT")]
         TG[("Telegram")]
@@ -106,7 +98,6 @@ flowchart TD
         TC[("ThermalCalibrator")]
         MO[("ManualOverride")]
         TM[("TimerModule")]
-        OA[("OutageAdvisor")]
         OS[("OptimalStart")]
         ST[("Schedule + Thermostat")]
     end
@@ -132,8 +123,9 @@ flowchart TD
     ST --> RA
     RE --> RA
     OUTAGE --> OA
-    NTP --> OA
-    OA --> RA
+    NTP --> ST
+    ST --> RA
+    RE --> RA
     TC --> RA
     WEB --> MO
     MQTT --> MO
@@ -226,7 +218,6 @@ pio run -e d1_mini -t uploadfs
 - [Детальна схема, піни розширення та BOM](docs/WIRING.md)
 - [Електробезпека 230В](docs/SAFETY.md)
 - [Конструктор залежностей і правил](docs/RULES.md)
-- [Графіки відключень](docs/OUTAGES.md)
 - [Веб-інтерфейс](docs/WEB_UI.md)
 - [Режими OLED](docs/DISPLAY_MODES.md)
 - [REST API та MQTT](docs/API.md)
@@ -242,6 +233,7 @@ pio run -e d1_mini -t uploadfs
 | Скільки реле можна додати? | Довільна кількість (обмежено GPIO) |
 | Чи працює без OLED? | Так, OLED опціональний |
 | Чи можна керувати без Telegram? | Так, Telegram опціональний |
+| Чи є моніторинг відключень світла? | Ні, функція видалена у v1.2.0. Залишений 24-годинний таймлайн реле на веб-дашборді. |
 | Як калібрувати напругу? | Мультиметром у вкладці Система |
 
 ## Ліцензія

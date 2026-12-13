@@ -286,25 +286,6 @@ void MqttSmartHome::publishDiscovery(const AppConfig& cfg) {
         }
     }
 
-    // --- Binary Sensor: Outage Active Now ---
-    {
-        { DynamicJsonDocument doc(256);
-            doc["name"] = "Outage Active";
-            doc["unique_id"] = String(cfg.deviceName) + "_outage_active";
-            doc["state_topic"] = String(cfg.mqttPrefix) + "/outage_active";
-            doc["availability_topic"] = String(cfg.mqttPrefix) + "/availability";
-            doc["payload_on"] = "1";
-            doc["payload_off"] = "0";
-            doc["device_class"] = "power";
-            JsonArray ids = doc["device"]["identifiers"].createNestedArray();
-            ids.add(cfg.deviceName);
-            doc["device"]["name"] = "Smart Socket";
-            size_t n = serializeJson(doc, payload, sizeof(payload));
-            snprintf(topic, sizeof(topic), "homeassistant/binary_sensor/%s/outage_active/config", cfg.deviceName);
-            _mqtt->publish(topic, reinterpret_cast<const uint8_t*>(payload), n, true);
-        }
-    }
-
     // --- Multi-Relay Discovery ---
     extern std::vector<RelayChannel> g_relays;
     for (const auto& r : g_relays) {
@@ -424,11 +405,6 @@ void MqttSmartHome::publishState(const AppConfig& cfg, RuntimeStatus& st,
     // Energy
     snprintf(buf, sizeof(buf), "%.2f", totalWh / 1000.0);
     snprintf(topicBuf, sizeof(topicBuf), "%s/energy", cfg.mqttPrefix);
-    _mqtt->publish(topicBuf, buf, true);
-
-    // Outage active
-    snprintf(buf, sizeof(buf), "%d", st.outageBoostActive ? 1 : 0);
-    snprintf(topicBuf, sizeof(topicBuf), "%s/outage_active", cfg.mqttPrefix);
     _mqtt->publish(topicBuf, buf, true);
 
     // Multi-relay states

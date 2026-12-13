@@ -11,7 +11,6 @@ struct AppContextEx {
     RuntimeStatus status;
     SensorReadings sensors;
     TimerConfig timer;
-    OutageData outage;
     std::vector<RelayChannel> relays;
     std::vector<InputChannel> inputs;
     std::vector<RelayRule> rules;

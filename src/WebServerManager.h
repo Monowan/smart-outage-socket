@@ -65,8 +65,6 @@ private:
     void handleCalibStart();
     void handleCalibStop();
     void handleVoltageCalib();
-    void handleOutageRefresh();
-    void handleOutageManual();
     void handleExportCsv();
     void handleBackup();
     void handleRestore();

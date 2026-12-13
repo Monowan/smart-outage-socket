@@ -25,7 +25,7 @@ public:
     void begin(const AppConfig& cfg);
     void tick(uint32_t nowMs, const AppConfig& cfg,
               const RuntimeStatus& st, const SensorReadings& sens,
-              const HistoryLogger& history, const OutageData& outage);
+              const HistoryLogger& history);
     void wakeUp(uint32_t nowMs);
     void nextPage(uint32_t nowMs);
 
@@ -44,7 +44,7 @@ private:
     bool _needsRedraw;
 
     void drawScreen0(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens);
-    void drawScreen1(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens, const OutageData& outage);
+    void drawScreen1(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens);
     void drawScreen2(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens, const HistoryLogger& history);
     void drawScreen3(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens);
     void drawScreen4(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens);
@@ -52,9 +52,8 @@ private:
     void drawOverlayAlert(const SensorReadings& sens);
     void drawOverlayAp(const AppConfig& cfg, const RuntimeStatus& st);
     void drawNow(const AppConfig& cfg, const RuntimeStatus& st, const SensorReadings& sens,
-                 const HistoryLogger& history, const OutageData& outage);
+                 const HistoryLogger& history);
     void drawClock(uint32_t epoch, int16_t x, int16_t y);
-    void drawNextEvent(const OutageData& outage, uint32_t epoch, int16_t x, int16_t y);
     void powerOn();
     void powerOff();
 };

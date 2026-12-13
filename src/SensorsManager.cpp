@@ -35,9 +35,14 @@ void SensorsManager::begin(const AppConfig& cfg, SensorReadings& out) {
     _dhtType = (cfg.dhtType == 22) ? DHT22 : DHT11;
     if (_dht != nullptr) {
         delete _dht;
+        _dht = nullptr;
     }
-    _dht = new DHT(PIN_DHT, _dhtType);
-    _dht->begin();
+    if (cfg.dhtEnabled) {
+        _dht = new DHT(PIN_DHT, _dhtType);
+        if (_dht != nullptr) {
+            _dht->begin();
+        }
+    }
 
 #if defined(ESP32)
     // ESP32 ADC: налаштування атенюації для коректного діапазону 0..3.3В
@@ -93,6 +98,11 @@ void SensorsManager::_readDht(const AppConfig& cfg, SensorReadings& out) {
         return;
     }
     _lastDhtMs = now;
+
+    if (_dht == nullptr) {
+        out.dhtValid = false;
+        return;
+    }
 
     float t = _dht->readTemperature();
     float h = _dht->readHumidity();

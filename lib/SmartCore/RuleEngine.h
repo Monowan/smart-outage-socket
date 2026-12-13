@@ -9,7 +9,6 @@ struct RuleEvalContext {
     float humidity;
     bool dhtValid;
     float voltageV;
-    bool powerAvailableNow;
     uint16_t minuteOfDay;
     const InputChannel* inputs;
     size_t inputCount;

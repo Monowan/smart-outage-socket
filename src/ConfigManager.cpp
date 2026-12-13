@@ -42,12 +42,6 @@ void ConfigManager::setDefaults(AppConfig& cfg, ThermalModel& tm) {
     cfg.targetTempC = 22.0f;
     cfg.hysteresisC = 0.5f;
     cfg.safetyMarginPct = 15;
-    cfg.boostDeltaC = 2.0f;
-    cfg.outageProvider = 1;
-    strlcpy(cfg.outageRegion, "25", sizeof(cfg.outageRegion));
-    strlcpy(cfg.outageDso, "902", sizeof(cfg.outageDso));
-    strlcpy(cfg.outageQueue, "3.1", sizeof(cfg.outageQueue));
-    cfg.outageScenario = SCENARIO_EARLIER_AND_BOOST;
     cfg.mqttPort = 1883;
     strlcpy(cfg.mqttPrefix, "smart_socket", sizeof(cfg.mqttPrefix));
     cfg.oledEnabled = false;
@@ -55,6 +49,13 @@ void ConfigManager::setDefaults(AppConfig& cfg, ThermalModel& tm) {
     cfg.oledTimeoutSec = 60;
     cfg.oledAutoRotate = true;
     cfg.dhtEnabled = true;
+    cfg.thermostatEnabled = false;
+    cfg.schedulesEnabled = false;
+    cfg.mqttEnabled = false;
+    cfg.mqttServer[0] = '\0';
+    cfg.tgEnabled = false;
+    cfg.tgToken[0] = '\0';
+    cfg.tgChatId[0] = '\0';
     for (int i = 0; i < 8; i++) {
         cfg.schedules[i].startMin = 0;
         cfg.schedules[i].endMin = 0;
@@ -132,12 +133,6 @@ bool ConfigManager::loadConfig(AppConfig& cfg) {
         cfg.targetTempC = doc["targetTempC"] | 22.0f;
         cfg.hysteresisC = clampf(doc["hysteresisC"] | 0.5f, 0.1f, 5.0f);
         cfg.safetyMarginPct = doc["safetyMarginPct"] | 15;
-        cfg.boostDeltaC = clampf(doc["boostDeltaC"] | 2.0f, 0.0f, 10.0f);
-        cfg.outageProvider = doc["outageProvider"] | 1;
-        strlcpy(cfg.outageRegion, doc["outageRegion"] | "25", sizeof(cfg.outageRegion));
-        strlcpy(cfg.outageDso, doc["outageDso"] | "902", sizeof(cfg.outageDso));
-        strlcpy(cfg.outageQueue, doc["outageQueue"] | "3.1", sizeof(cfg.outageQueue));
-        cfg.outageScenario = doc["outageScenario"] | SCENARIO_EARLIER_AND_BOOST;
         cfg.mqttPort = doc["mqttPort"] | 1883;
         strlcpy(cfg.mqttPrefix, doc["mqttPrefix"] | "smart_socket", sizeof(cfg.mqttPrefix));
         cfg.oledEnabled = doc["oledEnabled"] | true;
@@ -145,6 +140,17 @@ bool ConfigManager::loadConfig(AppConfig& cfg) {
         cfg.oledTimeoutSec = doc["oledTimeoutSec"] | 60;
         cfg.oledAutoRotate = doc["oledAutoRotate"] | true;
         cfg.dhtEnabled = doc["dhtEnabled"] | true;
+        cfg.tempOffsetC = doc["tempOffsetC"] | 0.0f;
+        cfg.humOffset = doc["humOffset"] | 0.0f;
+        cfg.thermostatEnabled = doc["thermostatEnabled"] | false;
+        cfg.schedulesEnabled = doc["schedulesEnabled"] | false;
+        cfg.mqttEnabled = doc["mqttEnabled"] | false;
+        strlcpy(cfg.mqttServer, doc["mqttServer"] | "", sizeof(cfg.mqttServer));
+        cfg.tgEnabled = doc["tgEnabled"] | false;
+        strlcpy(cfg.tgToken, doc["tgToken"] | "", sizeof(cfg.tgToken));
+        strlcpy(cfg.tgChatId, doc["tgChatId"] | "", sizeof(cfg.tgChatId));
+        strlcpy(cfg.wifiSsid, doc["wifiSsid"] | "", sizeof(cfg.wifiSsid));
+        strlcpy(cfg.wifiPass, doc["wifiPass"] | "", sizeof(cfg.wifiPass));
 
         if (doc["schedules"].is<JsonArray>()) {
             JsonArray sched = doc["schedules"].as<JsonArray>();
@@ -180,12 +186,6 @@ bool ConfigManager::saveConfig(const AppConfig& cfg) {
         doc["targetTempC"] = cfg.targetTempC;
         doc["hysteresisC"] = cfg.hysteresisC;
         doc["safetyMarginPct"] = cfg.safetyMarginPct;
-        doc["boostDeltaC"] = cfg.boostDeltaC;
-        doc["outageProvider"] = cfg.outageProvider;
-        doc["outageRegion"] = cfg.outageRegion;
-        doc["outageDso"] = cfg.outageDso;
-        doc["outageQueue"] = cfg.outageQueue;
-        doc["outageScenario"] = cfg.outageScenario;
         doc["mqttPort"] = cfg.mqttPort;
         doc["mqttPrefix"] = cfg.mqttPrefix;
         doc["oledEnabled"] = cfg.oledEnabled;
@@ -193,6 +193,17 @@ bool ConfigManager::saveConfig(const AppConfig& cfg) {
         doc["oledTimeoutSec"] = cfg.oledTimeoutSec;
         doc["oledAutoRotate"] = cfg.oledAutoRotate;
         doc["dhtEnabled"] = cfg.dhtEnabled;
+        doc["tempOffsetC"] = cfg.tempOffsetC;
+        doc["humOffset"] = cfg.humOffset;
+        doc["thermostatEnabled"] = cfg.thermostatEnabled;
+        doc["schedulesEnabled"] = cfg.schedulesEnabled;
+        doc["mqttEnabled"] = cfg.mqttEnabled;
+        doc["mqttServer"] = cfg.mqttServer;
+        doc["tgEnabled"] = cfg.tgEnabled;
+        doc["tgToken"] = cfg.tgToken;
+        doc["tgChatId"] = cfg.tgChatId;
+        doc["wifiSsid"] = cfg.wifiSsid;
+        doc["wifiPass"] = cfg.wifiPass;
 
         JsonArray sched = doc.createNestedArray("schedules");
         for (int i = 0; i < 8; i++) {
@@ -362,12 +373,6 @@ bool ConfigManager::exportConfigJson(Print& out, bool maskPasswords) {
         doc["targetTempC"] = cfg.targetTempC;
         doc["hysteresisC"] = cfg.hysteresisC;
         doc["safetyMarginPct"] = cfg.safetyMarginPct;
-        doc["boostDeltaC"] = cfg.boostDeltaC;
-        doc["outageProvider"] = cfg.outageProvider;
-        doc["outageRegion"] = cfg.outageRegion;
-        doc["outageDso"] = cfg.outageDso;
-        doc["outageQueue"] = cfg.outageQueue;
-        doc["outageScenario"] = cfg.outageScenario;
         doc["mqttPort"] = cfg.mqttPort;
         doc["mqttPrefix"] = cfg.mqttPrefix;
         doc["oledEnabled"] = cfg.oledEnabled;
@@ -375,6 +380,17 @@ bool ConfigManager::exportConfigJson(Print& out, bool maskPasswords) {
         doc["oledTimeoutSec"] = cfg.oledTimeoutSec;
         doc["oledAutoRotate"] = cfg.oledAutoRotate;
         doc["dhtEnabled"] = cfg.dhtEnabled;
+        doc["tempOffsetC"] = cfg.tempOffsetC;
+        doc["humOffset"] = cfg.humOffset;
+        doc["thermostatEnabled"] = cfg.thermostatEnabled;
+        doc["schedulesEnabled"] = cfg.schedulesEnabled;
+        doc["mqttEnabled"] = cfg.mqttEnabled;
+        doc["mqttServer"] = cfg.mqttServer;
+        doc["tgEnabled"] = cfg.tgEnabled;
+        doc["tgToken"] = cfg.tgToken;
+        doc["tgChatId"] = cfg.tgChatId;
+        doc["wifiSsid"] = cfg.wifiSsid;
+        doc["wifiPass"] = cfg.wifiPass;
 
         JsonArray sched = doc.createNestedArray("schedules");
         for (int i = 0; i < 8; i++) {
@@ -422,12 +438,6 @@ bool ConfigManager::importConfigJson(const char* rawJson, AppConfig& cfg) {
         cfg.targetTempC = doc["targetTempC"] | 22.0f;
         cfg.hysteresisC = clampf(doc["hysteresisC"] | 0.5f, 0.1f, 5.0f);
         cfg.safetyMarginPct = doc["safetyMarginPct"] | 15;
-        cfg.boostDeltaC = clampf(doc["boostDeltaC"] | 2.0f, 0.0f, 10.0f);
-        cfg.outageProvider = doc["outageProvider"] | 1;
-        strlcpy(cfg.outageRegion, doc["outageRegion"] | "25", sizeof(cfg.outageRegion));
-        strlcpy(cfg.outageDso, doc["outageDso"] | "902", sizeof(cfg.outageDso));
-        strlcpy(cfg.outageQueue, doc["outageQueue"] | "3.1", sizeof(cfg.outageQueue));
-        cfg.outageScenario = doc["outageScenario"] | SCENARIO_EARLIER_AND_BOOST;
         cfg.mqttPort = doc["mqttPort"] | 1883;
         strlcpy(cfg.mqttPrefix, doc["mqttPrefix"] | "smart_socket", sizeof(cfg.mqttPrefix));
         cfg.oledEnabled = doc["oledEnabled"] | true;
@@ -435,6 +445,17 @@ bool ConfigManager::importConfigJson(const char* rawJson, AppConfig& cfg) {
         cfg.oledTimeoutSec = doc["oledTimeoutSec"] | 60;
         cfg.oledAutoRotate = doc["oledAutoRotate"] | true;
         cfg.dhtEnabled = doc["dhtEnabled"] | true;
+        cfg.tempOffsetC = doc["tempOffsetC"] | 0.0f;
+        cfg.humOffset = doc["humOffset"] | 0.0f;
+        cfg.thermostatEnabled = doc["thermostatEnabled"] | false;
+        cfg.schedulesEnabled = doc["schedulesEnabled"] | false;
+        cfg.mqttEnabled = doc["mqttEnabled"] | false;
+        strlcpy(cfg.mqttServer, doc["mqttServer"] | "", sizeof(cfg.mqttServer));
+        cfg.tgEnabled = doc["tgEnabled"] | false;
+        strlcpy(cfg.tgToken, doc["tgToken"] | "", sizeof(cfg.tgToken));
+        strlcpy(cfg.tgChatId, doc["tgChatId"] | "", sizeof(cfg.tgChatId));
+        strlcpy(cfg.wifiSsid, doc["wifiSsid"] | "", sizeof(cfg.wifiSsid));
+        strlcpy(cfg.wifiPass, doc["wifiPass"] | "", sizeof(cfg.wifiPass));
 
         if (doc["schedules"].is<JsonArray>()) {
             JsonArray sched = doc["schedules"].as<JsonArray>();
@@ -468,7 +489,6 @@ bool ConfigManager::loadAutomation(std::vector<RelayChannel>& relays, std::vecto
         r0.useTimer = true;
         r0.useSchedule = true;
         r0.useOptimalStart = true;
-        r0.useOutageAdvisor = true;
         r0.useVoltProtect = true;
         r0.minSwitchSec = 30;
         r0.ratedPowerWatts = 1000;
@@ -512,7 +532,6 @@ bool ConfigManager::loadAutomation(std::vector<RelayChannel>& relays, std::vecto
                 r.useTimer = obj["useTimer"] | true;
                 r.useSchedule = obj["useSchedule"] | true;
                 r.useOptimalStart = obj["useOptimalStart"] | true;
-                r.useOutageAdvisor = obj["useOutageAdvisor"] | true;
                 r.useVoltProtect = obj["useVoltProtect"] | true;
                 r.minSwitchSec = obj["minSwitchSec"] | 30;
                 r.ratedPowerWatts = obj["ratedPowerWatts"] | 1000;
@@ -533,7 +552,6 @@ bool ConfigManager::loadAutomation(std::vector<RelayChannel>& relays, std::vecto
             r0.useTimer = true;
             r0.useSchedule = true;
             r0.useOptimalStart = true;
-            r0.useOutageAdvisor = true;
             r0.useVoltProtect = true;
             r0.minSwitchSec = 30;
             r0.ratedPowerWatts = 1000;
@@ -613,7 +631,6 @@ bool ConfigManager::saveAutomation(const std::vector<RelayChannel>& relays, cons
             obj["useTimer"] = r.useTimer;
             obj["useSchedule"] = r.useSchedule;
             obj["useOptimalStart"] = r.useOptimalStart;
-            obj["useOutageAdvisor"] = r.useOutageAdvisor;
             obj["useVoltProtect"] = r.useVoltProtect;
             obj["minSwitchSec"] = r.minSwitchSec;
             obj["ratedPowerWatts"] = r.ratedPowerWatts;

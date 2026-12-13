@@ -1,4 +1,4 @@
-// Smart Outage Socket — Web App (pure JS, no CDN)
+// Smart Socket — Web App (pure JS, no CDN)
 
 const API = {
   status: '/api/status',
@@ -10,8 +10,6 @@ const API = {
   calibStart: '/api/calibrate/start',
   calibStop: '/api/calibrate/stop',
   voltageCalib: '/api/voltage/calibrate',
-  outageRefresh: '/api/outage/refresh',
-  outageManual: '/api/outage/manual',
   exportCsv: '/api/export/csv',
   backup: '/api/backup',
   restore: '/api/restore',
@@ -24,19 +22,19 @@ const API = {
 };
 
 let state = {
-  temp: 0, humidity: 0, voltage: 0, dhtValid: false,
+  temp: 0, humidity: 0, voltage: 0, dhtValid: false, voltageAlert: false,
   relayOn: false, relayReason: '', targetTemp: 22,
-  outageBoostActive: false, outageConflictDetected: false,
   wifiConnected: false, apModeActive: false, timeSynced: false,
-  calibPhase: 0, totalWh: 0, freeHeap: 0,
+  calibPhase: 0, calibElapsedMin: 0, totalWh: 0, freeHeap: 0,
   manualOverrideActive: false, manualOverrideOn: false,
-  thermostatEnabled: false, schedulesEnabled: false, outageEnabled: false,
+  thermostatEnabled: false, schedulesEnabled: false, dhtEnabled: false,
+  timerEnabled: false, timerRemainingSec: 0, timerCyclic: false, timerPhaseOn: true,
+  currentEpoch: 0, lastNtpSyncEpoch: 0, tzString: '',
   history: { t: [], temp: [], hum: [], volt: [], duty: [] },
   calibPoints: [],
-  outageToday: [], outageTomorrow: [],
+  relayEvents: [],
+  relayTimeline: [],
   settings: {},
-  timerRunning: false, timerEndMs: 0,
-  lastUpdate: 0,
   relays: [], inputs: [], rules: [], pins: []
 };
 
@@ -82,25 +80,34 @@ async function loadStatus() {
     state.humidity = d.humidity ?? 0;
     state.dhtValid = d.dhtValid ?? false;
     state.voltage = d.voltageV ?? 0;
+    state.voltageAlert = d.voltageAlert ?? false;
     state.relayOn = d.relayOn ?? false;
     state.relayReason = d.relayReason ?? '';
     state.targetTemp = d.effectiveTargetTempC ?? 0;
-    state.outageBoostActive = d.outageBoostActive ?? false;
-    state.outageConflictDetected = d.outageConflictDetected ?? false;
+    state.calibPhase = d.calibPhase ?? 0;
+    state.calibElapsedMin = d.calibElapsedMin ?? 0;
     state.wifiConnected = d.wifiConnected ?? false;
     state.apModeActive = d.apModeActive ?? false;
     state.timeSynced = d.timeSynced ?? false;
-    state.calibPhase = d.calibPhase ?? 0;
+    state.currentEpoch = d.currentEpoch ?? 0;
+    state.lastNtpSyncEpoch = d.lastNtpSyncEpoch ?? 0;
+    state.tzString = d.tzString ?? '';
     state.totalWh = d.totalWh ?? 0;
     state.freeHeap = d.freeHeap ?? 0;
     state.manualOverrideActive = d.manualOverrideActive ?? false;
     state.manualOverrideOn = d.manualOverrideOn ?? false;
     state.thermostatEnabled = d.thermostatEnabled ?? false;
     state.schedulesEnabled = d.schedulesEnabled ?? false;
-    state.outageEnabled = d.outageEnabled ?? false;
+    state.dhtEnabled = d.dhtEnabled ?? false;
+    state.timerEnabled = d.timerEnabled ?? false;
+    state.timerRemainingSec = d.timerRemainingSec ?? 0;
+    state.timerCyclic = d.timerCyclic ?? false;
+    state.timerPhaseOn = d.timerPhaseOn ?? true;
+    state.relayTimeline = d.relayTimeline || [];
 
     updateDashboard();
     updateCharts();
+    renderRelayTimelines();
   } catch (e) {
     console.error('status error', e);
   }
@@ -111,10 +118,9 @@ async function loadHistory() {
     const d = await fetchJson(API.history);
     if (d.history) state.history = d.history;
     if (d.calibPoints) state.calibPoints = d.calibPoints;
-    if (d.outageToday) state.outageToday = d.outageToday;
-    if (d.outageTomorrow) state.outageTomorrow = d.outageTomorrow;
-    updateOutageTimeline();
+    if (d.relayEvents) state.relayEvents = d.relayEvents;
     updateCharts();
+    renderRelayTimelines();
   } catch (e) {
     console.error('history error', e);
   }
@@ -176,7 +182,7 @@ function updateDashboard() {
   $el('valHum').textContent = 'Вологість: ' + (state.dhtValid ? state.humidity.toFixed(0) : '—') + ' %';
   $el('valVolt').textContent = state.voltage.toFixed(1) + ' V';
   const voltAlertEl = $el('valVoltAlert');
-  if (state.voltage < 185 || state.voltage > 250) {
+  if (state.voltageAlert || state.voltage < 185 || state.voltage > 250) {
     voltAlertEl.textContent = '⚠ Напруга поза нормою!';
     voltAlertEl.style.color = '#ef4444';
   } else {
@@ -196,53 +202,119 @@ function updateDashboard() {
   }
   relayReason.textContent = state.relayReason || '—';
 
+  // Timer countdown
+  const timerDisplay = $el('timerDisplay');
+  if (timerDisplay) {
+    if (state.timerEnabled) {
+      if (state.timerCyclic) {
+        timerDisplay.textContent = 'Циклічний таймер активний (зараз: ' + (state.timerPhaseOn ? 'УВІМК' : 'ВИМК') + ')';
+      } else {
+        const m = Math.floor(state.timerRemainingSec / 60);
+        const s = state.timerRemainingSec % 60;
+        timerDisplay.textContent = 'Зворотний відлік: ' + m.toString().padStart(2,'0') + ':' + s.toString().padStart(2,'0') + ' (до ' + (state.timerPhaseOn ? 'УВІМК' : 'ВИМК') + ')';
+      }
+    } else {
+      timerDisplay.textContent = 'Таймер не активний';
+    }
+  }
+
   // Target temp slider
   const slider = $el('sliderTarget');
-  slider.value = state.targetTemp;
-  $el('sliderVal').textContent = state.targetTemp + ' °C';
+  if (slider) {
+    slider.value = state.targetTemp;
+    $el('sliderVal').textContent = state.targetTemp + ' °C';
+  }
 
   // Calib status
   const calibStatus = $el('calibStatus');
-  const phases = ['IDLE', 'HEATING', 'COOLING', 'ERROR', 'DONE'];
-  calibStatus.textContent = 'Калібрування: ' + (phases[state.calibPhase] || '?');
+  if (calibStatus) {
+    const phases = ['IDLE', 'HEATING', 'COOLING', 'ERROR', 'DONE'];
+    calibStatus.textContent = 'Калібрування: ' + (phases[state.calibPhase] || '?') + (state.calibElapsedMin > 0 ? ' (' + state.calibElapsedMin + ' хв)' : '');
+  }
 }
 
-function updateOutageTimeline() {
-  const container = $el('outageTimeline');
+function renderRelayTimelines() {
+  const container = $el('relayTimelines');
   if (!container) return;
   container.innerHTML = '';
 
   const now = new Date();
   const nowMin = now.getHours() * 60 + now.getMinutes();
 
-  // Use outageToday (48 cells, 30 min each)
-  const cells = state.outageToday || new Array(48).fill(0);
-  for (let i = 0; i < 48; i++) {
-    const cell = document.createElement('div');
-    cell.className = 'cell';
-    const cellMin = i * 30;
-    if (cellMin === nowMin) cell.classList.add('now');
+  const timelines = state.relayTimeline || [];
+  const events = state.relayEvents || [];
 
-    const v = cells[i];
-    if (v === 0) cell.classList.add('on');      // PWR_ON — green
-    else if (v === 1) cell.classList.add('off'); // PWR_OFF — red
-    else if (v === 2) cell.classList.add('possible'); // PWR_POSSIBLE — yellow
-    else cell.style.background = '#171e2b';      // PWR_UNKNOWN
+  // Midnight today in epoch seconds
+  const todayMidnight = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const todayMidnightEpoch = Math.floor(todayMidnight.getTime() / 1000);
 
-    container.appendChild(cell);
+  for (const rt of timelines) {
+    const cells = new Array(48).fill(null); // null = unknown
+    const relayId = rt.id;
+
+    // Replay events for today
+    for (const ev of events) {
+      if (ev.relayId !== relayId) continue;
+      const diff = ev.epoch - todayMidnightEpoch;
+      if (diff < 0 || diff >= 86400) continue;
+      const cellIdx = Math.floor(diff / 1800);
+      if (cellIdx >= 0 && cellIdx < 48) {
+        cells[cellIdx] = ev.isOn ? 1 : 0;
+      }
+    }
+
+    // Hold forward from last known state
+    let lastState = null;
+    for (let i = 0; i < 48; i++) {
+      if (cells[i] !== null) lastState = cells[i];
+      else if (lastState !== null) cells[i] = lastState;
+    }
+
+    // Fill any remaining unknown with current state
+    if (lastState === null) lastState = rt.isOn ? 1 : 0;
+    for (let i = 0; i < 48; i++) {
+      if (cells[i] === null) cells[i] = lastState;
+    }
+
+    const card = document.createElement('div');
+    card.className = 'relay-timeline';
+
+    const stateCls = rt.isOn ? 'on' : 'off';
+    const stateText = rt.isOn ? 'УВІМК' : 'ВИМК';
+
+    let nextHtml = '';
+    if (rt.nextSwitchEpoch > 0) {
+      const nextDate = new Date(rt.nextSwitchEpoch * 1000);
+      const nextMin = nextDate.getHours() * 60 + nextDate.getMinutes();
+      const nextText = rt.nextSwitchOn ? 'УВІМК' : 'ВИМК';
+      const diffMin = nextMin - nowMin;
+      const diffStr = diffMin > 0 ? 'за ' + diffMin + ' хв' : (diffMin < 0 ? 'уже' : 'зараз');
+      nextHtml = '<div class="relay-next active">Наступне перемикання: ' + nextText + ' о ' + nextDate.toLocaleTimeString('uk-UA', { hour12: false, hour: '2-digit', minute: '2-digit' }) + ' (' + diffStr + ')</div>';
+    }
+
+    card.innerHTML = `
+      <div class="relay-timeline-head">
+        <div class="relay-timeline-name">#${rt.id} ${escapeHtml(rt.name)}</div>
+        <div class="relay-timeline-state ${stateCls}">${stateText}</div>
+      </div>
+      ${nextHtml}
+      <div class="relay-timeline-track">
+        ${cells.map((v, i) => {
+          const cellMin = i * 30;
+          let cls = 'relay-timeline-cell unknown';
+          if (v === 1) cls = 'relay-timeline-cell on';
+          else if (v === 0) cls = 'relay-timeline-cell off';
+          if (cellMin === nowMin) cls += ' now';
+          return '<div class="' + cls + '"></div>';
+        }).join('')}
+      </div>
+      <div class="relay-timeline-axis">${Array.from({ length: 5 }, (_, k) => (k * 6).toString().padStart(2, '0') + ':00').join('')}</div>
+    `;
+    container.appendChild(card);
   }
 
-  // Hint
-  const hint = $el('outageHint');
-  if (state.outageConflictDetected) {
-    hint.textContent = '⚠ Виявлено конфлікт з графіком відключень';
-    hint.style.color = '#fbbf24';
-  } else if (state.outageBoostActive) {
-    hint.textContent = '↑ Режим перегріву активний';
-    hint.style.color = '#4ade80';
-  } else {
-    hint.textContent = 'Відключень не очікується';
-    hint.style.color = '#4ade80';
+  if (timelines.length === 0) {
+    container.innerHTML = '<div class="empty-state">Немає налаштованих реле</div>';
   }
 }
 
@@ -254,13 +326,12 @@ function drawChart(canvasId, labels, datasets, options = {}) {
   const ctx = canvas.getContext('2d');
   const dpr = window.devicePixelRatio || 1;
   let rect = canvas.getBoundingClientRect();
-  // Якщо canvas прихований (display:none), використовуємо фіксовані розміри
   if (rect.width === 0 || rect.height === 0) {
     rect = { width: 800, height: 160 };
   }
   canvas.width = rect.width * dpr;
   canvas.height = rect.height * dpr;
-  ctx.scale(dpr, dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const w = rect.width, h = rect.height;
 
   ctx.clearRect(0, 0, w, h);
@@ -291,7 +362,6 @@ function drawChart(canvasId, labels, datasets, options = {}) {
       if (ds.getValue) val = ds.getValue(i);
       else val = ds.values[i] ?? 0;
 
-      // Normalize value
       let ny = 0;
       if (ds.min !== undefined && ds.max !== undefined) {
         ny = (val - ds.min) / (ds.max - ds.min);
@@ -373,27 +443,7 @@ function updateCharts() {
         min: vMin, max: vMax,
         getValue: (i) => h.volt[i] ?? 0
       }
-    ], { yLabels: [vMax, ((vMax+vMin)/2).toFixed(0), vMin] });
-  }
-  // Add min/max dashed lines - drawn as part of dataset with min/max
-  const vc = $el('chartVolt');
-  if (vc) {
-    const ctx = vc.getContext('2d');
-    const dpr = window.devicePixelRatio || 1;
-    const rect = vc.getBoundingClientRect();
-    ctx.scale(dpr, dpr);
-    const w = rect.width, h = rect.height;
-    const pad = { left: 35, right: 10, top: 10, bottom: 25 };
-    const plotH = h - pad.top - pad.bottom;
-    // Min line
-    ctx.strokeStyle = '#ef4444';
-    ctx.setLineDash([4, 4]);
-    const yMin = pad.top + plotH * (vMax - 185) / (vMax - vMin);
-    ctx.beginPath(); ctx.moveTo(pad.left, yMin); ctx.lineTo(w - pad.right, yMin); ctx.stroke();
-    // Max line
-    const yMax = pad.top + plotH * (vMax - 250) / (vMax - vMin);
-    ctx.beginPath(); ctx.moveTo(pad.left, yMax); ctx.lineTo(w - pad.right, yMax); ctx.stroke();
-    ctx.setLineDash([]);
+    ], { yLabels: [vMax, ((vMax + vMin) / 2).toFixed(0), vMin] });
   }
 
   // Chart 3: Relay duty
@@ -409,16 +459,6 @@ function updateCharts() {
     drawChart('chartCalib', cpLabels, [
       { color: '#a855f7', min: 0, max: 40, getValue: (i) => state.calibPoints[i].tempC ?? 0 }
     ], { yLabels: ['40', '30', '20', '10', '0'] });
-  }
-
-  // Chart 5: Outage timeline (as bars)
-  if (state.outageToday && state.outageToday.length > 0) {
-    const outLabels = [];
-    for (let i = 0; i < 48; i++) outLabels.push(i.toString());
-    drawChart('chartOutage', outLabels, [
-      { color: '#22c55e', min: 0, max: 1, getValue: (i) => (state.outageToday[i] === 0 ? 1 : 0) },
-      { color: '#ef4444', min: 0, max: 1, getValue: (i) => (state.outageToday[i] === 1 ? 1 : 0) }
-    ], { yLabels: ['1', '0'] });
   }
 }
 
@@ -533,7 +573,7 @@ async function timerStart() {
   const mode = $el('timerMode').value;
   if (sec <= 0) { toast('Вкажіть секунди'); return; }
   try {
-    if (mode === 'Зворотний відлік') {
+    if (mode === 'countdown') {
       await fetchJson(API.timer, 'POST', { mode: 'countdown', remainingSec: sec, targetOn: true });
     } else {
       await fetchJson(API.timer, 'POST', { mode: 'cyclic', onMin: sec, offMin: sec });
@@ -597,29 +637,6 @@ async function voltageCalib() {
   }
 }
 
-async function outageRefresh() {
-  try {
-    await fetchJson(API.outageRefresh, 'POST');
-    toast('Оновлення відключень');
-    loadHistory();
-  } catch (e) {
-    toast('Помилка: ' + e.message);
-  }
-}
-
-async function outageManualEdit() {
-  // Simple manual slot editor via prompt
-  const today = prompt('Введіть 48 значень сьогодні (0=світло,1=відкл,2=можливе), розділені комами:');
-  if (!today) return;
-  try {
-    await fetchJson(API.outageManual, 'POST', { today: today.split(',').map(Number) });
-    toast('Слоти встановлено');
-    loadHistory();
-  } catch (e) {
-    toast('Помилка: ' + e.message);
-  }
-}
-
 async function settingsBackup() {
   window.location.href = API.backup;
 }
@@ -655,14 +672,12 @@ async function settingsRestore() {
 
 // Wire restore button
 document.addEventListener('DOMContentLoaded', () => {
-  const btn = document.querySelector('.actions .btn-outline');
-  // Find the restore button - it's the second btn-outline in actions
   const restoreBtn = Array.from(document.querySelectorAll('.actions button')).find(b => b.textContent.includes('Відновити'));
   if (restoreBtn) {
     restoreBtn.onclick = (e) => { e.preventDefault(); $el('settingsRestoreFile').click(); };
   }
 
-  // Settings form change -> save
+  // Settings form change -> save (debounced)
   const settingsInputs = $el('tab-settings').querySelectorAll('input, select');
   settingsInputs.forEach(inp => {
     inp.addEventListener('change', saveSettingsDebounced);
@@ -678,34 +693,70 @@ function saveSettingsDebounced() {
 async function saveSettings() {
   const cfg = {};
   const form = $el('tab-settings');
-  // Collect all inputs
   const inputs = form.querySelectorAll('input, select');
   inputs.forEach(inp => {
     if (inp.type === 'checkbox') cfg[inp.id] = inp.checked;
     else if (inp.type === 'number') cfg[inp.id] = parseFloat(inp.value) || 0;
     else cfg[inp.id] = inp.value;
   });
-  // Map IDs to API field names
+
   const apiCfg = {
-    apPass: cfg['setPass'] || '***',
+    apPass: cfg['setApPass'] || '***',
+    wifiSsid: cfg['setSsid'] || '',
+    wifiPass: cfg['setPass'] || '***',
     deviceName: cfg['setHostname'] || '',
     tzString: cfg['setTzPreset'] === 'custom' ? (cfg['setTzCustom'] || '') : cfg['setTzPreset'],
+    ntpServer1: cfg['setNtp1'] || '',
+    ntpServer2: cfg['setNtp2'] || '',
     ntpSyncIntervalMin: parseInt(cfg['setNtpInterval']) || 60,
+    dhtEnabled: cfg['setDhtEnabled'] || false,
+    dhtType: parseInt(cfg['setDhtType']) || 11,
+    tempOffsetC: parseFloat(cfg['setTempOffset']) || 0,
+    humOffset: parseFloat(cfg['setHumOffset']) || 0,
     thermostatEnabled: cfg['setThermostat'] || false,
-    schedulesEnabled: cfg['setSchedules'] || false,
-    outageEnabled: cfg['setOutage'] || false,
     targetTempC: parseFloat($el('sliderTarget').value) || 22,
+    hysteresisC: parseFloat(cfg['setHysteresis']) || 0.5,
+    schedulesEnabled: cfg['setSchedules'] || false,
     minSwitchSec: parseInt(cfg['setMinSwitch']) || 30,
+    ratedPowerWatts: parseInt(cfg['setRatedPower']) || 1000,
     maxSafeTempC: parseFloat(cfg['setMaxTemp']) || 32,
+    safetyMarginPct: 15,
+    voltProtectEnabled: cfg['setVoltProtect'] || false,
+    voltMinV: parseFloat(cfg['setVoltMin']) || 185,
+    voltMaxV: parseFloat(cfg['setVoltMax']) || 250,
     voltCalibFactor: parseFloat(cfg['setVoltActual']) || 118,
-    outageProvider: 1,
-    outageScenario: parseInt($el('outageScenario').value) || 0,
-    boostDeltaC: parseFloat($el('outageBoostDelta').value) || 2
+    relayActiveLow: cfg['setRelayActiveLow'] || false,
+    powerRestoreMode: parseInt(cfg['setPowerRestore']) || 0,
+    mqttEnabled: cfg['setMqttEnabled'] || false,
+    mqttServer: cfg['setMqttHost'] || '',
+    mqttPort: parseInt(cfg['setMqttPort']) || 1883,
+    mqttPrefix: cfg['setMqttPrefix'] || '',
+    tgEnabled: cfg['setTgEnabled'] || false,
+    tgToken: cfg['setTgToken'] || '***',
+    tgChatId: cfg['setTgChatId'] || '',
+    tgUserId: cfg['setTgUserId'] || '',
+    oledEnabled: cfg['setOledEnabled'] || false,
+    oledAddr: parseInt(cfg['setOledAddr']) || 0x3C,
+    oledTimeoutSec: parseInt(cfg['setOledTimeout']) || 60,
+    oledAutoRotate: cfg['setOledAutoRotate'] || false,
   };
 
+  // Schedules from slot rows
+  const slots = [];
+  const slotRows = document.querySelectorAll('.slot-row');
+  slotRows.forEach(row => {
+    const start = row.querySelector('.slot-start').value;
+    const end = row.querySelector('.slot-end').value;
+    if (!start || !end) return;
+    const [sh, sm] = start.split(':').map(Number);
+    const [eh, em] = end.split(':').map(Number);
+    slots.push({ startMin: sh * 60 + sm, endMin: eh * 60 + em });
+  });
+  apiCfg.schedules = slots;
+
   try {
-    await fetchJson(API.settings, 'POST', apiCfg);
-    toast('Налаштування збережено');
+    const res = await fetchJson(API.settings, 'POST', apiCfg);
+    toast('Налаштування збережено' + (res.restartRequired ? ' (потрібне перезавантаження)' : ''));
     loadSettings();
     loadStatus();
   } catch (e) {
@@ -721,9 +772,9 @@ function updateDashboardRelays() {
     const card = document.createElement('div');
     card.className = 'relay-card';
     card.innerHTML = `
-      <div class="relay-name">${r.name}</div>
+      <div class="relay-name">${escapeHtml(r.name)}</div>
       <div class="relay-state ${r.isOn ? 'on' : 'off'}">${r.isOn ? 'УВІМК' : 'ВИМК'}</div>
-      <div class="relay-reason">${r.reason || '—'}</div>
+      <div class="relay-reason">${escapeHtml(r.reason || '—')}</div>
       <div class="relay-power">${(r.totalWh / 1000).toFixed(2)} кВт·год</div>
       <div class="relay-btns">
         <button class="btn btn-on" onclick="relayToggle(${r.id}, 'on')">УВІМК</button>
@@ -744,7 +795,7 @@ function updateDashboardInputs() {
     card.className = 'input-card';
     const val = inp.mode === 2 || inp.mode === 3 ? inp.currentValue.toFixed(0) : (inp.latchedState ? '1' : '0');
     card.innerHTML = `
-      <div class="input-name">${inp.name}</div>
+      <div class="input-name">${escapeHtml(inp.name)}</div>
       <div class="input-value">${val}</div>
     `;
     container.appendChild(card);
@@ -752,7 +803,6 @@ function updateDashboardInputs() {
 }
 
 function updateRulesTab() {
-  // Relays
   const rc = $el('relaysContainer');
   if (rc) {
     rc.innerHTML = '';
@@ -760,7 +810,7 @@ function updateRulesTab() {
       const div = document.createElement('div');
       div.className = 'rule-card';
       div.innerHTML = `
-        <div class="rule-name">#${r.id} ${r.name}</div>
+        <div class="rule-name">#${r.id} ${escapeHtml(r.name)}</div>
         <div class="rule-desc">GPIO: ${r.gpioPin} | ${r.activeLow ? 'Active LOW' : 'Active HIGH'} | ${r.ratedPowerWatts}W</div>
         <div class="rule-desc">Модулі: ${r.useThermostat ? 'THM ' : ''}${r.useTimer ? 'TMR ' : ''}${r.useSchedule ? 'SCH ' : ''}${r.useVoltProtect ? 'VP' : ''}</div>
         <button class="btn btn-sm btn-danger" onclick="relayDelete(${r.id})">Видалити</button>
@@ -768,7 +818,6 @@ function updateRulesTab() {
       rc.appendChild(div);
     }
   }
-  // Inputs
   const ic = $el('inputsContainer');
   if (ic) {
     ic.innerHTML = '';
@@ -777,7 +826,7 @@ function updateRulesTab() {
       div.className = 'rule-card';
       const modes = ['Прямий', 'Latch', 'A0 raw', 'A0 scaled'];
       div.innerHTML = `
-        <div class="rule-name">#${inp.id} ${inp.name}</div>
+        <div class="rule-name">#${inp.id} ${escapeHtml(inp.name)}</div>
         <div class="rule-desc">GPIO: ${inp.gpioPin} | ${modes[inp.mode] || '?'} | Значення: ${inp.currentValue.toFixed(0)}</div>
         <button class="btn btn-sm" onclick="inputResetLatch(${inp.id})">Скинути защіпку</button>
         <button class="btn btn-sm btn-danger" onclick="inputDelete(${inp.id})">Видалити</button>
@@ -785,7 +834,6 @@ function updateRulesTab() {
       ic.appendChild(div);
     }
   }
-  // Rules
   const ruleC = $el('rulesContainer');
   if (ruleC) {
     ruleC.innerHTML = '';
@@ -795,7 +843,7 @@ function updateRulesTab() {
       const srcTypes = ['Темп', 'Волог', 'Напр', 'Вхід', 'Реле', 'Світло', 'Час'];
       const ops = ['>', '>=', '<', '<=', '==', '!=', 'between', 'edge'];
       div.innerHTML = `
-        <div class="rule-name">${rule.name}</div>
+        <div class="rule-name">${escapeHtml(rule.name)}</div>
         <div class="rule-desc">ЯКЩО ${srcTypes[rule.src1Type] || '?'} ${ops[rule.op1] || '?'} ${rule.val1} -> Реле #${rule.targetRelayId}</div>
         <div class="rule-target">Пріоритет: ${rule.priority}</div>
         <button class="btn btn-sm btn-danger" onclick="ruleDelete(${rule.id})">Видалити</button>
@@ -809,7 +857,6 @@ function updateSettingsForm() {
   const s = state.settings;
   if (!s) return;
 
-  // TZ preset
   const tzSel = $el('setTzPreset');
   const tzCustom = $el('setTzCustom');
   if (s.tzString) {
@@ -825,23 +872,12 @@ function updateSettingsForm() {
   $el('setNtpInterval').value = s.ntpSyncIntervalMin || 60;
   $el('setThermostat').checked = s.thermostatEnabled || false;
   $el('setSchedules').checked = s.schedulesEnabled || false;
-  $el('setOutage').checked = s.outageEnabled || false;
   $el('setMinSwitch').value = s.minSwitchSec || 30;
   $el('setMaxTemp').value = s.maxSafeTempC || 32;
   $el('setOledEnabled').checked = s.oledEnabled || false;
   $el('setOledTimeout').value = s.oledTimeoutSec || 60;
   $el('setOledAutoRotate').checked = s.oledAutoRotate || false;
 
-  // Outage
-  $el('outageEnabled').checked = s.outageEnabled || false;
-  $el('outageProvider').value = s.outageProvider || 1;
-  $el('outageRegion').value = s.outageRegion || '';
-  $el('outageDso').value = s.outageDso || '';
-  $el('outageQueue').value = s.outageQueue || '';
-  $el('outageScenario').value = s.outageScenario || 0;
-  $el('outageBoostDelta').value = s.boostDeltaC || 2;
-
-  // NTP last sync
   $el('ntpLastSync').textContent = 'Остання синхронізація: ' + (state.timeSynced ? 'вийшло' : '—');
 }
 
@@ -857,6 +893,46 @@ document.querySelectorAll('.tabBtn').forEach(btn => {
     if (btn.dataset.tab === 'dashboard') loadStatus();
   });
 });
+
+// --- Schedule slots ---
+
+function slotAdd() {
+  const container = $el('slotsContainer');
+  const idx = container.querySelectorAll('.slot-row').length;
+  const row = document.createElement('div');
+  row.className = 'slot-row';
+  row.innerHTML = `
+    <div class="slot-number">${idx + 1}</div>
+    <input type="time" class="slot-start" value="08:00">
+    <input type="time" class="slot-end" value="09:00">
+    <button class="btn btn-sm btn-danger" onclick="this.closest('.slot-row').remove()">Видалити</button>
+  `;
+  container.appendChild(row);
+}
+
+function scheduleSave() {
+  saveSettings();
+}
+
+function updateTimerInputs() {
+  const mode = $el('timerMode').value;
+  $el('countdownInputs').classList.toggle('hidden', mode !== 'countdown');
+  $el('cyclicInputs').classList.toggle('hidden', mode !== 'cyclic');
+}
+
+function chartsRefresh() {
+  updateCharts();
+  toast('Графіки оновлено');
+}
+
+// --- Escape helper ---
+
+function escapeHtml(text) {
+  if (!text) return '';
+  const div = document.createElement('div');
+  div.textContent = text;
+  return div.innerHTML;
+}
 
 // --- Main loop ---
 
@@ -879,6 +955,12 @@ window.addEventListener('DOMContentLoaded', () => {
   loadSettings();
   loadAutomation();
   loadPins();
-  setInterval(updateDashboard, 1000); // update clock every second
-  setInterval(loadAutomation, 5000); // refresh automation every 5s
+  setInterval(updateDashboard, 1000);
+  setInterval(loadAutomation, 5000);
+
+  // Add default slot if none
+  const container = $el('slotsContainer');
+  if (container && container.querySelectorAll('.slot-row').length === 0) {
+    slotAdd();
+  }
 });

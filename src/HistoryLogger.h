@@ -22,6 +22,12 @@ public:
     // Потоковий вивід CSV у Print.
     void streamCsv(Print& out);
 
+    // Фіксує зміни станів усіх реле для таймлайнів веб-дашборда.
+    void trackRelays(uint32_t nowEpoch, const std::vector<RelayChannel>& relays);
+
+    // Потоковий вивід JSON-масиву перемикань реле.
+    void streamRelayEvents(Print& out) const;
+
     // Останні maxCount температур для sparkline (у °C, як float).
     uint8_t getLastSparklineTemps(float* outArr, uint8_t maxCount) const;
 
@@ -41,6 +47,20 @@ private:
     uint32_t _lastSaveMs = 0;
     bool _initialized = false;
     bool _allocOk = false;
+
+    struct RelayEvent {
+        uint32_t epoch;
+        uint8_t relayId;
+        bool isOn;
+    };
+    static constexpr uint8_t RELAY_EVENT_CAPACITY = 96;
+    static constexpr uint8_t MAX_TRACKED_RELAYS = 16;
+    RelayEvent _relayEvents[RELAY_EVENT_CAPACITY];
+    uint8_t _relayEventHead = 0;
+    uint8_t _relayEventCount = 0;
+    uint8_t _trackedRelayIds[MAX_TRACKED_RELAYS];
+    bool _trackedRelayStates[MAX_TRACKED_RELAYS];
+    bool _trackedRelayValid[MAX_TRACKED_RELAYS];
 
     // Акумулятори між точками (за одну секунду)
     float _sumTemp = 0.0f;
